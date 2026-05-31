@@ -7,10 +7,11 @@ from app.chaos_auto import start_chaos_auto_task
 from app.config import Settings, get_settings
 from app.context import correlation_id_var
 from app.errors import error_response
+from app.failure_state import PythonFailureState
 from app.logging_config import configure_logging
 from app.middleware import CorrelationIdMiddleware
 from app.observability import set_observability, stack_trace_preview
-from app.routers import chaos, health, info, workload
+from app.routers import chaos, failures, health, info, workload
 
 
 def _python_exception_response(request: Request, exc: Exception, default_scenario: str):
@@ -54,11 +55,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Aegis Python API", version=app_settings.version, lifespan=_lifespan)
     app.state.settings = app_settings
+    app.state.failure_state = PythonFailureState()
     app.add_middleware(CorrelationIdMiddleware)
     app.include_router(health.router)
     app.include_router(info.router)
     app.include_router(workload.router)
     app.include_router(chaos.router)
+    app.include_router(failures.router)
 
     @app.exception_handler(ValueError)
     async def handle_value_error(request: Request, exc: ValueError):

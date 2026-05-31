@@ -31,6 +31,7 @@ class JsonLogFormatter(logging.Formatter):
         for key in (
             "scenario",
             "error_type",
+            "demo_run_id",
             "incident_candidate",
             "http_method",
             "path",

@@ -9,6 +9,7 @@ from app.config import Settings
 from app.errors import error_response
 from app.java_client import (
     DownstreamBadResponseError,
+    DownstreamMalformedResponseError,
     DownstreamTimeoutError,
     JavaApiClient,
     JavaPricingResponse,
@@ -34,10 +35,10 @@ class FakeJavaClient:
             total_cents=1403,
         )
         self.exception = exception
-        self.correlation_ids: list[str] = []
+        self.calls: list[tuple[str, str]] = []
 
-    async def get_pricing(self, correlation_id: str) -> JavaPricingResponse:
-        self.correlation_ids.append(correlation_id)
+    async def get_pricing(self, correlation_id: str, demo_run_id: str = "") -> JavaPricingResponse:
+        self.calls.append((correlation_id, demo_run_id))
         if self.exception:
             raise self.exception
         return self.pricing
@@ -130,7 +131,7 @@ def test_checkout_calls_java_pricing_and_returns_checkout() -> None:
         "checkout_id": "checkout-local-001",
         "result": "completed",
     }
-    assert java_client.correlation_ids == ["checkout-test-001"]
+    assert java_client.calls == [("checkout-test-001", "")]
 
 
 def test_correlation_id_is_propagated() -> None:
@@ -140,6 +141,24 @@ def test_correlation_id_is_propagated() -> None:
 
     assert response.status_code == 200
     assert response.headers["X-Correlation-ID"] == "local-test-001"
+
+
+def test_demo_run_id_is_propagated_and_logged(capsys) -> None:
+    client = make_client()
+
+    response = client.get(
+        "/api/info",
+        headers={
+            "X-Correlation-ID": "local-test-001",
+            "X-Demo-Run-ID": "demo-final-001",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Demo-Run-ID"] == "demo-final-001"
+    payload = latest_request_log(capsys)
+    assert payload["correlation_id"] == "local-test-001"
+    assert payload["demo_run_id"] == "demo-final-001"
 
 
 def test_correlation_id_is_generated_when_missing() -> None:
@@ -299,6 +318,91 @@ def test_checkout_downstream_5xx_returns_bad_gateway_and_clean_log(capsys) -> No
     assert "chaos" not in payload["stack_trace_preview"].lower()
 
 
+def test_checkout_contract_regression_returns_specific_error_and_log(capsys) -> None:
+    client = make_client(
+        java_client=FakeJavaClient(exception=DownstreamMalformedResponseError("java-api pricing returned malformed response"))
+    )
+
+    response = client.get("/api/checkout", headers={"X-Correlation-ID": "contract-test-001"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "error": {
+            "code": "DOWNSTREAM_CONTRACT_REGRESSION",
+            "message": "Checkout failed because java-api pricing returned malformed response",
+            "service_name": "python-api",
+            "scenario": "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION",
+            "correlation_id": "contract-test-001",
+            "error_type": "DownstreamMalformedResponseError",
+        }
+    }
+    payload = latest_request_log(capsys)
+    assert payload["severity"] == "ERROR"
+    assert payload["incident_candidate"] is True
+    assert payload["scenario"] == "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION"
+    assert payload["error_type"] == "DownstreamMalformedResponseError"
+    assert payload["upstream_service"] == "java-api"
+    assert payload["path"] == "/api/checkout"
+
+
+def test_checkout_calculation_bug_returns_specific_error_and_log(capsys) -> None:
+    java_client = FakeJavaClient()
+    client = make_client(java_client=java_client)
+
+    enable = client.post("/admin/failures/checkout-calculation-bug?seconds=5")
+    response = client.get(
+        "/api/checkout",
+        headers={
+            "X-Correlation-ID": "calculation-test-001",
+            "X-Demo-Run-ID": "demo-final-001",
+        },
+    )
+
+    assert enable.status_code == 202
+    assert enable.json()["scenario"] == "PYTHON_CHECKOUT_CALCULATION_BUG"
+    assert response.status_code == 500
+    assert response.headers["X-Demo-Run-ID"] == "demo-final-001"
+    assert response.json() == {
+        "error": {
+            "code": "CHECKOUT_CALCULATION_FAILED",
+            "message": "Checkout failed because checkout discount calculation produced invalid total",
+            "service_name": "python-api",
+            "scenario": "PYTHON_CHECKOUT_CALCULATION_BUG",
+            "correlation_id": "calculation-test-001",
+            "error_type": "CheckoutCalculationError",
+        }
+    }
+    assert java_client.calls == [("calculation-test-001", "demo-final-001")]
+    payload = latest_request_log(capsys)
+    assert payload["severity"] == "ERROR"
+    assert payload["incident_candidate"] is True
+    assert payload["scenario"] == "PYTHON_CHECKOUT_CALCULATION_BUG"
+    assert payload["error_type"] == "CheckoutCalculationError"
+    assert payload["demo_run_id"] == "demo-final-001"
+    assert payload["upstream_service"] == "java-api"
+    assert payload["path"] == "/api/checkout"
+
+
+def test_failure_status_and_reset_clear_checkout_calculation_bug() -> None:
+    client = make_client()
+
+    reset = client.post("/admin/failures/reset")
+    status = client.get("/admin/failures")
+    enabled = client.post("/admin/failures/checkout-calculation-bug?seconds=5")
+    active = client.get("/admin/failures")
+    reset_again = client.post("/admin/failures/reset")
+    cleared = client.get("/admin/failures")
+
+    assert reset.status_code == 200
+    assert status.json()["checkout_calculation_bug_active"] is False
+    assert enabled.status_code == 202
+    assert active.json()["checkout_calculation_bug_active"] is True
+    assert active.json()["checkout_calculation_bug_expires_at"]
+    assert reset_again.json()["status"] == "reset"
+    assert cleared.json()["checkout_calculation_bug_active"] is False
+    assert cleared.json()["checkout_calculation_bug_expires_at"] is None
+
+
 def test_python_value_error_chaos_returns_standard_error(capsys) -> None:
     client = make_client()
 
@@ -358,11 +462,16 @@ def test_python_chaos_disabled_returns_forbidden() -> None:
     assert response.json()["error"]["scenario"] == "PYTHON_CHAOS_DISABLED"
 
 
-def test_java_client_forwards_correlation_id() -> None:
-    seen_headers: list[str] = []
+def test_java_client_forwards_correlation_and_demo_run_id() -> None:
+    seen_headers: list[dict] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        seen_headers.append(request.headers["X-Correlation-ID"])
+        seen_headers.append(
+            {
+                "correlation_id": request.headers["X-Correlation-ID"],
+                "demo_run_id": request.headers["X-Demo-Run-ID"],
+            }
+        )
         return httpx.Response(
             200,
             json={
@@ -379,10 +488,15 @@ def test_java_client_forwards_correlation_id() -> None:
 
     java_client = JavaApiClient(Settings(JAVA_API_BASE_URL="http://java-api"), transport=httpx.MockTransport(handler))
 
-    pricing = anyio.run(java_client.get_pricing, "forward-test-001")
+    pricing = anyio.run(java_client.get_pricing, "forward-test-001", "demo-final-001")
 
     assert pricing.total_cents == 1403
-    assert seen_headers == ["forward-test-001"]
+    assert seen_headers == [
+        {
+            "correlation_id": "forward-test-001",
+            "demo_run_id": "demo-final-001",
+        }
+    ]
 
 
 def test_java_client_maps_timeout() -> None:
@@ -411,7 +525,7 @@ def test_java_client_rejects_malformed_response() -> None:
 
     java_client = JavaApiClient(Settings(JAVA_API_BASE_URL="http://java-api"), transport=httpx.MockTransport(handler))
 
-    with pytest.raises(DownstreamBadResponseError):
+    with pytest.raises(DownstreamMalformedResponseError):
         anyio.run(java_client.get_pricing, "malformed-test-001")
 
 

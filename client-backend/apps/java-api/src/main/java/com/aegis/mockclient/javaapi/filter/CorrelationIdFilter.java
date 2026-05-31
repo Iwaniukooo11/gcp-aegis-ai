@@ -22,6 +22,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
 	public static final String CORRELATION_HEADER = "X-Correlation-ID";
+	public static final String DEMO_RUN_HEADER = "X-Demo-Run-ID";
 
 	private final AegisProperties properties;
 	private final ObjectMapper objectMapper;
@@ -40,31 +41,41 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 		if (correlationId == null || correlationId.isBlank()) {
 			correlationId = UUID.randomUUID().toString();
 		}
+		String demoRunId = request.getHeader(DEMO_RUN_HEADER);
+		if (demoRunId == null) {
+			demoRunId = "";
+		}
 
 		long startedAt = System.nanoTime();
 		boolean logged = false;
 		response.setHeader(CORRELATION_HEADER, correlationId);
+		if (!demoRunId.isBlank()) {
+			response.setHeader(DEMO_RUN_HEADER, demoRunId);
+		}
 		MDC.put("correlation_id", correlationId);
+		MDC.put("demo_run_id", demoRunId);
 
 		try {
 			filterChain.doFilter(request, response);
 		} catch (ServletException | IOException | RuntimeException ex) {
 			request.setAttribute(ObservabilityAttributes.ERROR_TYPE, ex.getClass().getSimpleName());
 			request.setAttribute(ObservabilityAttributes.STACK_TRACE_PREVIEW, StackTracePreview.from(ex));
-			logRequest(request, correlationId, 500, startedAt);
+			logRequest(request, correlationId, demoRunId, 500, startedAt);
 			logged = true;
 			throw ex;
 		} finally {
 			if (!logged) {
-				logRequest(request, correlationId, response.getStatus(), startedAt);
+				logRequest(request, correlationId, demoRunId, response.getStatus(), startedAt);
 			}
 			MDC.remove("correlation_id");
+			MDC.remove("demo_run_id");
 		}
 	}
 
 	private void logRequest(
 			HttpServletRequest request,
 			String correlationId,
+			String demoRunId,
 			int statusCode,
 			long startedAt) throws IOException {
 		double durationMs = (System.nanoTime() - startedAt) / 1_000_000.0;
@@ -87,6 +98,9 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 		putIfPresent(payload, "error_type", request.getAttribute(ObservabilityAttributes.ERROR_TYPE));
 		payload.put("incident_candidate", isError);
 		payload.put("correlation_id", correlationId);
+		if (!demoRunId.isBlank()) {
+			payload.put("demo_run_id", demoRunId);
+		}
 		payload.put("http_method", request.getMethod());
 		payload.put("path", request.getRequestURI());
 		payload.put("status_code", statusCode);

@@ -107,6 +107,20 @@ class JavaApiApplicationTests {
 	}
 
 	@Test
+	void demoRunIdIsPropagatedAndLogged(CapturedOutput output) throws Exception {
+		mockMvc.perform(get("/api/info")
+						.header(CorrelationIdFilter.CORRELATION_HEADER, "local-test-001")
+						.header(CorrelationIdFilter.DEMO_RUN_HEADER, "demo-final-001"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(CorrelationIdFilter.CORRELATION_HEADER, "local-test-001"))
+				.andExpect(header().string(CorrelationIdFilter.DEMO_RUN_HEADER, "demo-final-001"));
+
+		JsonNode payload = latestRequestLog(output);
+		assertThat(payload.path("correlation_id").asText()).isEqualTo("local-test-001");
+		assertThat(payload.path("demo_run_id").asText()).isEqualTo("demo-final-001");
+	}
+
+	@Test
 	void errorEnvelopeSerializesToExpectedShape() throws Exception {
 		ErrorEnvelope envelope = ErrorEnvelope.of(
 				"DOWNSTREAM_TIMEOUT",
@@ -248,6 +262,36 @@ class JavaApiApplicationTests {
 	}
 
 	@Test
+	void adminPricingContractRegressionReturnsMalformedPricingPayload(CapturedOutput output) throws Exception {
+		mockMvc.perform(post("/admin/failures/reset"))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/admin/failures/pricing-contract-regression").param("seconds", "5"))
+				.andExpect(status().isAccepted())
+				.andExpect(jsonPath("$.status").value("accepted"))
+				.andExpect(jsonPath("$.scenario").value("JAVA_PRICING_CONTRACT_REGRESSION"));
+
+		mockMvc.perform(get("/api/pricing")
+						.header(CorrelationIdFilter.CORRELATION_HEADER, "pricing-contract-001")
+						.header(CorrelationIdFilter.DEMO_RUN_HEADER, "demo-final-001"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(CorrelationIdFilter.DEMO_RUN_HEADER, "demo-final-001"))
+				.andExpect(jsonPath("$.scenario").value("JAVA_PRICING_CONTRACT_REGRESSION"))
+				.andExpect(jsonPath("$.subtotal_cents").value("invalid"))
+				.andExpect(jsonPath("$.total_cents").doesNotExist());
+
+		JsonNode payload = latestRequestLog(output);
+		assertThat(payload.path("severity").asText()).isEqualTo("INFO");
+		assertThat(payload.path("incident_candidate").asBoolean()).isFalse();
+		assertThat(payload.path("scenario").asText()).isEqualTo("JAVA_PRICING_CONTRACT_REGRESSION");
+		assertThat(payload.path("correlation_id").asText()).isEqualTo("pricing-contract-001");
+		assertThat(payload.path("demo_run_id").asText()).isEqualTo("demo-final-001");
+
+		mockMvc.perform(post("/admin/failures/reset"))
+				.andExpect(status().isOk());
+	}
+
+	@Test
 	void adminPricingLatencyAliasDelaysPricingWithoutFailingHealth() throws Exception {
 		mockMvc.perform(post("/admin/failures/pricing-latency").param("seconds", "1"))
 				.andExpect(status().isAccepted())
@@ -277,11 +321,14 @@ class JavaApiApplicationTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("ok"))
 				.andExpect(jsonPath("$.pricing_latency_active").value(false))
-				.andExpect(jsonPath("$.pricing_unavailable_active").value(false));
+				.andExpect(jsonPath("$.pricing_unavailable_active").value(false))
+				.andExpect(jsonPath("$.pricing_contract_regression_active").value(false));
 
 		mockMvc.perform(post("/admin/failures/pricing-latency").param("seconds", "2"))
 				.andExpect(status().isAccepted());
 		mockMvc.perform(post("/admin/failures/pricing-unavailable").param("seconds", "2"))
+				.andExpect(status().isAccepted());
+		mockMvc.perform(post("/admin/failures/pricing-contract-regression").param("seconds", "2"))
 				.andExpect(status().isAccepted());
 
 		mockMvc.perform(get("/admin/failures"))
@@ -289,7 +336,9 @@ class JavaApiApplicationTests {
 				.andExpect(jsonPath("$.pricing_latency_active").value(true))
 				.andExpect(jsonPath("$.pricing_latency_expires_at").isNotEmpty())
 				.andExpect(jsonPath("$.pricing_unavailable_active").value(true))
-				.andExpect(jsonPath("$.pricing_unavailable_expires_at").isNotEmpty());
+				.andExpect(jsonPath("$.pricing_unavailable_expires_at").isNotEmpty())
+				.andExpect(jsonPath("$.pricing_contract_regression_active").value(true))
+				.andExpect(jsonPath("$.pricing_contract_regression_expires_at").isNotEmpty());
 
 		mockMvc.perform(post("/admin/failures/reset"))
 				.andExpect(status().isOk());
@@ -306,7 +355,8 @@ class JavaApiApplicationTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("reset"))
 				.andExpect(jsonPath("$.pricing_latency_active").value(false))
-				.andExpect(jsonPath("$.pricing_unavailable_active").value(false));
+				.andExpect(jsonPath("$.pricing_unavailable_active").value(false))
+				.andExpect(jsonPath("$.pricing_contract_regression_active").value(false));
 
 		mockMvc.perform(get("/api/pricing"))
 				.andExpect(status().isOk())

@@ -70,6 +70,12 @@ public class ChaosController {
 		return enablePricingFailure(seconds, "JAVA_PRICING_5XX");
 	}
 
+	@PostMapping("/admin/failures/pricing-contract-regression")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	public ChaosAcceptedResponse pricingContractRegression(@RequestParam int seconds) {
+		return enablePricingContractRegression(seconds, "JAVA_PRICING_CONTRACT_REGRESSION");
+	}
+
 	@GetMapping("/admin/failures")
 	public FailureStatusResponse status() {
 		return statusResponse("ok");
@@ -95,6 +101,13 @@ public class ChaosController {
 		return new ChaosAcceptedResponse("accepted", scenario, expiresAt);
 	}
 
+	private ChaosAcceptedResponse enablePricingContractRegression(int seconds, String scenario) {
+		requireChaosEnabled();
+		validateSeconds(seconds, properties.chaosMaxPricing5xxSeconds(), scenario);
+		Instant expiresAt = chaosState.enablePricingContractRegression(Duration.ofSeconds(seconds));
+		return new ChaosAcceptedResponse("accepted", scenario, expiresAt);
+	}
+
 	private void requireChaosEnabled() {
 		if (!properties.chaosEnabled()) {
 			throw new ChaosDisabledException();
@@ -115,6 +128,8 @@ public class ChaosController {
 				chaosState.isSlowActive(),
 				chaosState.slowExpiresAt(),
 				chaosState.isPricingFailureActive(),
-				chaosState.pricingFailureExpiresAt());
+				chaosState.pricingFailureExpiresAt(),
+				chaosState.isPricingContractRegressionActive(),
+				chaosState.pricingContractRegressionExpiresAt());
 	}
 }

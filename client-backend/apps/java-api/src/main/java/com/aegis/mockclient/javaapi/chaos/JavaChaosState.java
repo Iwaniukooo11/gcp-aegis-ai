@@ -11,6 +11,7 @@ public class JavaChaosState {
 	private final Clock clock;
 	private volatile Instant slowUntil = Instant.EPOCH;
 	private volatile Instant pricingFailureUntil = Instant.EPOCH;
+	private volatile Instant pricingContractRegressionUntil = Instant.EPOCH;
 	private volatile int slowSeconds = 0;
 
 	public JavaChaosState() {
@@ -31,6 +32,12 @@ public class JavaChaosState {
 	public Instant enablePricingFailure(Duration duration) {
 		Instant expiresAt = clock.instant().plus(duration);
 		pricingFailureUntil = expiresAt;
+		return expiresAt;
+	}
+
+	public Instant enablePricingContractRegression(Duration duration) {
+		Instant expiresAt = clock.instant().plus(duration);
+		pricingContractRegressionUntil = expiresAt;
 		return expiresAt;
 	}
 
@@ -63,9 +70,21 @@ public class JavaChaosState {
 		return pricingFailureUntil;
 	}
 
+	public boolean isPricingContractRegressionActive() {
+		return clock.instant().isBefore(pricingContractRegressionUntil);
+	}
+
+	public Instant pricingContractRegressionExpiresAt() {
+		if (!isPricingContractRegressionActive()) {
+			return null;
+		}
+		return pricingContractRegressionUntil;
+	}
+
 	public void reset() {
 		slowUntil = Instant.EPOCH;
 		pricingFailureUntil = Instant.EPOCH;
+		pricingContractRegressionUntil = Instant.EPOCH;
 		slowSeconds = 0;
 	}
 }
