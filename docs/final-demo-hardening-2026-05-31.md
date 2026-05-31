@@ -1,11 +1,11 @@
 # Final Demo Hardening - 2026-05-31
 
-This note records the final reliability and data-cleanup work for the professor
-demo.
+This note records the final reliability, analytics, and data-cleanup work for
+the professor demo.
 
 ## Cloud Run Warm Mode
 
-Hub Cloud Run services support a shared Terraform variable:
+Hub Cloud Run services use the Terraform variable:
 
 ```text
 cloud_run_min_instances
@@ -17,6 +17,7 @@ Analyzer, and Query Processor avoid cold-start delays:
 ```bash
 cd terraform/aegis-hub
 terraform apply -var="cloud_run_min_instances=1"
+cd ../..
 ```
 
 After the demo, set it back to `0`:
@@ -24,96 +25,134 @@ After the demo, set it back to `0`:
 ```bash
 cd terraform/aegis-hub
 terraform apply -var="cloud_run_min_instances=0"
+cd ../..
 ```
+
+## BigQuery Role
+
+BigQuery is the analytical and audit store, not the live conversation store.
+
+The design is append-friendly:
+
+- `aegis_incidents.incidents` stores one final incident snapshot row after the
+  Slack handoff is known.
+- `aegis_incidents.incident_events` stores append-only lifecycle and user-query
+  events.
+- `aegis_incidents.incidents_current_v` joins the snapshot with lifecycle
+  rollups.
+- `aegis_incidents.incident_demo_report_v` groups incidents by demo run,
+  service, scenario, error type, and scope.
+- `aegis_incidents.incident_slo_report_v` reports daily processing and Slack
+  alert success rates plus latency.
+
+This avoids fragile BigQuery row updates on recently streamed rows and still
+models the incident lifecycle clearly.
 
 ## Incident Data Cleanup
 
-Before cleanup, the production BigQuery incidents table was copied to:
+Historical dirty data should be removed, not hidden with hardcoded service
+filters.
+
+Before destructive cleanup, preserve a backup table:
+
+```bash
+bq cp \
+  aegis-hub-2137:aegis_incidents.incidents \
+  aegis-hub-2137:aegis_incidents.incidents_backup_pre_demo_$(date +%Y%m%d_%H%M%S)
+```
+
+Then run:
+
+```bash
+PROJECT_ID=aegis-hub-2137 ./scripts/cleanup-demo-incidents.sh
+```
+
+For the final professor dataset, keep only the polished run:
+
+```bash
+KEEP_DEMO_RUN_ID=final-polished-demo-YYYYMMDD-HHMMSS \
+PROJECT_ID=aegis-hub-2137 \
+./scripts/cleanup-demo-incidents.sh
+```
+
+The cleanup script refuses to run while BigQuery reports a streaming buffer on
+either `incidents` or `incident_events`. That is intentional. BigQuery does not
+allow safe `UPDATE` or `DELETE` against recently streamed rows until the buffer
+clears. Wait and rerun the script instead of masking bad rows in application
+code.
+
+Rows kept by cleanup must be successful realistic demo incidents:
 
 ```text
-aegis-hub-2137.aegis_incidents.incidents_backup_pre_demo_20260531_205128
+terminal_status IN ('SUCCESS', 'PARTIAL_SUCCESS')
+incident_scope IN ('CUSTOMER_IMPACT', 'DEPENDENCY_SIGNAL')
+scenario IN (
+  PYTHON_DOWNSTREAM_TIMEOUT,
+  PYTHON_DOWNSTREAM_5XX,
+  PYTHON_DOWNSTREAM_CONTRACT_REGRESSION,
+  PYTHON_CHECKOUT_CALCULATION_BUG,
+  JAVA_PRICING_5XX
+)
+demo_run_id is not empty
 ```
-
-The active table was then cleaned to keep only realistic, customer-facing
-checkout dependency failures:
-
-```sql
-terminal_status = 'SUCCESS'
-service_name = 'python-api'
-error_type IN ('DownstreamTimeoutError', 'DownstreamBadResponseError')
-STARTS_WITH(short_message, 'Checkout failed')
-```
-
-This removes old startup false positives, direct `/chaos/*` smoke tests, and
-other historical rehearsal noise from the professor-facing dataset.
-
-Cleanup result:
-
-```text
-backup rows: 821
-deleted rows from active table: 819
-remaining checkout demo rows after live verification: 4
-```
-
-Fresh rows may briefly be undeletable when BigQuery still has them in the
-streaming buffer. The Query Processor applies the same checkout-only filter, so
-`/aegis-latest-incidents` stays clean even while a new upstream debug row is
-waiting to leave the streaming buffer.
 
 ## Demo-Visible Incidents
 
-The intended visible incidents are:
+The intended visible scenarios are:
 
 ```text
-Checkout pricing latency      -> DownstreamTimeoutError     -> HTTP 504
-Pricing unavailable checkout  -> DownstreamBadResponseError -> HTTP 502
+Checkout pricing latency       -> DownstreamTimeoutError          -> HTTP 504
+Pricing unavailable checkout   -> DownstreamBadResponseError      -> HTTP 502
+Pricing contract regression    -> DownstreamMalformedResponseError -> HTTP 502
+Checkout calculation bug        -> CheckoutCalculationError        -> HTTP 500
 ```
 
-Verified demo incidents:
+Direct `java-api` rows are valid if they are dependency signals. They are not
+dirty data when `incident_scope=DEPENDENCY_SIGNAL` and the scenario is part of
+the catalog.
+
+## Slack Expectations
+
+`/aegis-latest-incidents 5` should show:
 
 ```text
-INC-2026-314396 -> DownstreamTimeoutError
-INC-2026-012931 -> DownstreamBadResponseError
-INC-2026-053923 -> DownstreamTimeoutError
-INC-2026-567060 -> DownstreamTimeoutError
+incident_id
+service
+severity
+incident_scope
+scenario
+age
+short error message
 ```
 
-Direct `java-api` rows from the optional pricing-unavailable scenario are valid
-internal evidence, but they are hidden from the latest-incidents Slack command
-because the presentation should focus on customer checkout impact.
-
-## Slack Cleanup
-
-The current Slack bot installation was cleaned of old noisy messages:
+It must not show:
 
 ```text
-delete candidates found: 70
-deleted by current bot token: 58
-left because Slack returned cant_delete_message: 12
+INFO startup lines
+Request completed success logs
+old /chaos/* smoke-test incidents
+rows without a real error_type
 ```
 
-The undeletable messages belong to old bot installations, not the current
-Aegis AI app. Current Aegis messages now show the checkout incidents and the
-fresh `/aegis-latest-incidents` result. Do not scroll back into old archived
-history during the professor demo.
+Follow-up app mentions should:
 
-Verified Slack command output:
+- require an `INC-YYYY-NNNNNN` id
+- keep replies in the incident thread
+- use Firestore session history for context
+- append user and model turns to Firestore
+- append `USER_QUERY_RECEIVED`, `USER_QUERY_ANSWERED`, or
+  `USER_QUERY_FAILED` rows to BigQuery `incident_events`
+- include real Cloud Monitoring metric facts for CPU, memory, and restarts
 
-```text
-/aegis-latest-incidents 5
--> 4 recent checkout incidents
--> no /chaos incidents
--> no INFO/startup false positives
--> no direct java-api row
-```
-
-Verified Slack incident thread:
+Latest verified polished run:
 
 ```text
-INC-2026-314396
-CPU near incident time: 0.52% of container CPU limit
-Memory near incident time: 54.7 MiB
-Root cause candidates point to java-api pricing latency/timeout.
+demo_run_id=final-polished-demo-20260601-002646
+INC-2026-669595 python-api PYTHON_DOWNSTREAM_TIMEOUT HTTP 504
+INC-2026-438634 python-api PYTHON_DOWNSTREAM_5XX HTTP 502
+INC-2026-609846 java-api JAVA_PRICING_5XX HTTP 503
+INC-2026-828241 python-api PYTHON_DOWNSTREAM_CONTRACT_REGRESSION HTTP 502
+INC-2026-569533 python-api PYTHON_CHECKOUT_CALCULATION_BUG HTTP 500
 ```
 
 ## Verification Checklist
@@ -122,15 +161,33 @@ Use this before the professor demo:
 
 ```bash
 bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
-SELECT incident_id, service_name, error_type, short_message, slack_message_ts, created_at
-FROM `aegis-hub-2137.aegis_incidents.incidents`
+SELECT
+  incident_id,
+  service_name,
+  scenario,
+  incident_scope,
+  error_type,
+  path,
+  status_code,
+  slack_message_ts,
+  created_at
+FROM `aegis-hub-2137.aegis_incidents.incidents_current_v`
 WHERE
-  terminal_status = "SUCCESS"
-  AND service_name = "python-api"
-  AND error_type IN ("DownstreamTimeoutError", "DownstreamBadResponseError")
-  AND STARTS_WITH(short_message, "Checkout failed")
+  terminal_status IN ("SUCCESS", "PARTIAL_SUCCESS")
+  AND severity IN ("ERROR", "CRITICAL", "ALERT", "EMERGENCY")
+  AND incident_scope IN ("CUSTOMER_IMPACT", "DEPENDENCY_SIGNAL")
 ORDER BY created_at DESC
 LIMIT 10'
+```
+
+Check lifecycle events:
+
+```bash
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
+SELECT incident_id, event_type, event_timestamp, actor, details_json
+FROM `aegis-hub-2137.aegis_incidents.incident_events`
+ORDER BY event_timestamp DESC
+LIMIT 30'
 ```
 
 Then in Slack:
@@ -142,8 +199,9 @@ Then in Slack:
 
 Expected behavior:
 
-- Slack latest list contains only checkout dependency incidents
+- Slack latest list contains only realistic incident signals
 - incident alert text names `python-api`, `/api/checkout`, and `java-api`
+  for checkout scenarios
 - follow-up answer uses Firestore incident context
 - CPU and memory facts come from Cloud Monitoring
 - normal CPU/RAM is reported as evidence against resource exhaustion, not as a

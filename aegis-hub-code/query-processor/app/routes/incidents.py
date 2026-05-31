@@ -27,6 +27,24 @@ class QueryRequest(BaseModel):
     text: str
 
 
+def _append_query_event(
+    event_type: str,
+    incident_id: str,
+    session: dict,
+    details: dict | None = None,
+) -> None:
+    try:
+        row = bigquery_incidents.build_incident_event(
+            incident_id=incident_id,
+            event_type=event_type,
+            session=session,
+            details=details,
+        )
+        bigquery_incidents.insert_event(row)
+    except Exception as exc:
+        logger.warning("BigQuery query event %s failed for %s: %s", event_type, incident_id, exc)
+
+
 @router.get("/incidents/latest")
 async def get_latest_incidents(limit: int = 10) -> dict:
     """Return the most recent successfully processed incidents from BigQuery."""
@@ -60,9 +78,15 @@ async def get_latest_incidents(limit: int = 10) -> dict:
             "service_name": r.get("service_name"),
             "client_project_id": r.get("client_project_id"),
             "severity": r.get("severity"),
+            "scenario": r.get("scenario"),
+            "incident_scope": r.get("incident_scope"),
             "error_type": r.get("error_type"),
             "short_message": r.get("short_message"),
             "ai_summary": r.get("ai_summary"),
+            "upstream_service": r.get("upstream_service"),
+            "path": r.get("path"),
+            "status_code": r.get("status_code"),
+            "demo_run_id": r.get("demo_run_id"),
             "created_at": str(r.get("created_at")),
             "minutes_ago": minutes_ago(r.get("created_at")),
         }
@@ -95,6 +119,12 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
 
     user_message = {"role": "user", "content": body.text}
     firestore_sessions.append_messages(incident_id, [user_message])
+    _append_query_event(
+        "USER_QUERY_RECEIVED",
+        incident_id,
+        session,
+        {"question_length": len(body.text)},
+    )
 
     messages_with_user = list(session.get("messages", [])) + [user_message]
 
@@ -105,6 +135,12 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         )
     except Exception as exc:
         logger.error("Gemini metric plan failed for %s: %s", incident_id, exc)
+        _append_query_event(
+            "USER_QUERY_FAILED",
+            incident_id,
+            session,
+            {"stage": "metric_plan", "error": type(exc).__name__},
+        )
         raise HTTPException(status_code=500, detail="gemini_metric_plan_failed") from exc
 
     metric_results: dict = {}
@@ -134,6 +170,12 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         )
     except Exception as exc:
         logger.error("Gemini analysis failed for %s: %s", incident_id, exc)
+        _append_query_event(
+            "USER_QUERY_FAILED",
+            incident_id,
+            session,
+            {"stage": "analysis", "error": type(exc).__name__},
+        )
         raise HTTPException(status_code=500, detail="gemini_analysis_failed") from exc
 
     try:
@@ -142,12 +184,24 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         )
     except Exception as exc:
         logger.error("Gemini Slack format failed for %s: %s", incident_id, exc)
+        _append_query_event(
+            "USER_QUERY_FAILED",
+            incident_id,
+            session,
+            {"stage": "slack_format", "error": type(exc).__name__},
+        )
         raise HTTPException(status_code=500, detail="gemini_format_failed") from exc
 
     model_message = {"role": "model", "content": slack_text}
     firestore_sessions.append_messages(incident_id, [model_message])
 
     elapsed_ms = int(time.time() * 1000) - start_ms
+    _append_query_event(
+        "USER_QUERY_ANSWERED",
+        incident_id,
+        session,
+        {"processing_ms": elapsed_ms, "metrics_fetched": metrics_fetched},
+    )
     return {
         "incident_id": incident_id,
         "slack_text": slack_text,

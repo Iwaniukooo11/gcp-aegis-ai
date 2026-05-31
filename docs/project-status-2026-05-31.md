@@ -6,9 +6,76 @@ The project is deployed and the main demo path has been verified live:
 
 - client GKE workloads run in namespace `aegis-demo`
 - client log sink exports only structured incident candidates
-- Incident Analyzer creates Firestore session state, posts through Slack Gateway, and writes BigQuery
+- Incident Analyzer creates Firestore session state, posts through Slack Gateway, writes the final BigQuery incident snapshot, and appends lifecycle events
 - Query Processor can use Firestore incident context and Cloud Monitoring metrics for follow-up Slack questions
+- Query Processor appends user-query lifecycle events to BigQuery
 - Slack Gateway stays thin: Slack ingress, Slack egress, Query Processor relay, internal alert relay
+
+Current final-hardening implementation adds:
+
+- BigQuery `incident_events` lifecycle table
+- BigQuery `incidents_current_v`, `incident_demo_report_v`, and `incident_slo_report_v`
+- explicit `correlation_id`, `demo_run_id`, `scenario`, `incident_scope`, HTTP path/status, and upstream service fields
+- realistic pricing-contract-regression and checkout-calculation-bug scenarios
+- deterministic Slack alert formatting for structured demo incidents
+- `/aegis-latest-incidents` based on incident scope instead of hardcoded checkout-only filtering
+- cleanup script that refuses to delete while BigQuery streaming buffer is active
+  and can keep only one explicit `KEEP_DEMO_RUN_ID`
+
+Detailed runbooks:
+
+- [Client Incident Management](client-incident-management.md)
+- [BigQuery Analytics](bigquery-analytics.md)
+- [Live Demo Operations](live-demo-operations.md)
+- [Final Demo Hardening](final-demo-hardening-2026-05-31.md)
+
+## Final Polished Verification - 2026-06-01 00:31 Europe/Warsaw
+
+The current live demo dataset is:
+
+```text
+demo_run_id=final-polished-demo-20260601-002646
+```
+
+Verified incidents:
+
+| Incident | Service | Scenario | Scope | HTTP | Result |
+| --- | --- | --- | --- | --- | --- |
+| `INC-2026-669595` | `python-api` | `PYTHON_DOWNSTREAM_TIMEOUT` | `CUSTOMER_IMPACT` | 504 | Slack alert sent, BigQuery success |
+| `INC-2026-438634` | `python-api` | `PYTHON_DOWNSTREAM_5XX` | `CUSTOMER_IMPACT` | 502 | Slack alert sent, BigQuery success |
+| `INC-2026-609846` | `java-api` | `JAVA_PRICING_5XX` | `DEPENDENCY_SIGNAL` | 503 | Slack alert sent, BigQuery success |
+| `INC-2026-828241` | `python-api` | `PYTHON_DOWNSTREAM_CONTRACT_REGRESSION` | `CUSTOMER_IMPACT` | 502 | Slack alert sent, BigQuery success |
+| `INC-2026-569533` | `python-api` | `PYTHON_CHECKOUT_CALCULATION_BUG` | `CUSTOMER_IMPACT` | 500 | Slack alert sent, BigQuery success |
+
+BigQuery verification:
+
+- `incidents_current_v` has all five polished rows with `terminal_status=SUCCESS`
+- every polished row has `slack_channel=C0B4Z47V5RB` and a Slack message timestamp
+- `incident_events` has five each of `RECEIVED`, `ANALYZED`,
+  `SESSION_CREATED`, `SLACK_ALERT_SENT`, `BIGQUERY_PERSISTED`, and `COMPLETED`
+- app mention on `INC-2026-569533` appended `USER_QUERY_RECEIVED` and
+  `USER_QUERY_ANSWERED` with `metrics_fetched=true`
+- `incident_demo_report_v` shows one row for each scenario
+- dead-letter pull subscription `aegis-dead-letter-pull` returned `[]`
+
+Slack verification:
+
+- `conversations.history` works with the installed Slack history scopes
+- `/aegis-latest-incidents 5` shows only the five polished checkout/pricing incidents
+- alert text is deterministic and scenario-correct
+- the checkout calculation bug alert blames `python-api` calculation logic, not `java-api`
+- app mention reply for `INC-2026-569533` reported:
+
+```text
+CPU near incident time: 0.74% of container CPU limit
+Memory near incident time: 55.6 MiB
+CPU and memory utilization were not high during the incident.
+```
+
+Slack channel cleanup deleted older bot incident messages where Slack allowed
+deletion. A few very old response-url messages could not be deleted by the bot
+token and now appear only as deleted-message placeholders or old channel
+history below the polished run.
 
 ## Old Pull Requests
 

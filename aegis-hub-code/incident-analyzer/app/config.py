@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     environment: str = "dev"
     bigquery_dataset: str
     bigquery_incidents_table: str
+    bigquery_incident_events_table: str = "incident_events"
     firestore_database: str
     slack_gateway_url: str
     slack_alert_channel_id: str = ""
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 24
     receipt_ttl_hours: int = 24
 
-    @field_validator("gcp_project", "gcp_region", "bigquery_dataset", "bigquery_incidents_table", "firestore_database", "slack_gateway_url")
+    @field_validator("gcp_project", "gcp_region", "bigquery_dataset", "bigquery_incidents_table", "bigquery_incident_events_table", "firestore_database", "slack_gateway_url")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
         if not v.strip():

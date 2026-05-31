@@ -109,6 +109,10 @@ resource "google_cloud_run_v2_service" "incident_analyzer" {
         value = google_bigquery_table.incidents.table_id
       }
       env {
+        name  = "BIGQUERY_INCIDENT_EVENTS_TABLE"
+        value = google_bigquery_table.incident_events.table_id
+      }
+      env {
         name  = "FIRESTORE_DATABASE"
         value = google_firestore_database.session_db.name
       }
@@ -174,6 +178,14 @@ resource "google_cloud_run_v2_service" "query_processor" {
       env {
         name  = "BIGQUERY_INCIDENTS_TABLE"
         value = google_bigquery_table.incidents.table_id
+      }
+      env {
+        name  = "BIGQUERY_INCIDENT_EVENTS_TABLE"
+        value = google_bigquery_table.incident_events.table_id
+      }
+      env {
+        name  = "BIGQUERY_INCIDENTS_CURRENT_VIEW"
+        value = google_bigquery_table.incidents_current_view.table_id
       }
       env {
         name  = "FIRESTORE_DATABASE"

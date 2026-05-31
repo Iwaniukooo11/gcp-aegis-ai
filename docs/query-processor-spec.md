@@ -127,7 +127,11 @@ Not used by Slack; for Cloud Run / ops.
 
 ### 4.1 Purpose
 
-Return the most recent **fully successful** incidents for display in Slack (e.g. numbered list with id, service, error, age). Rows with `PARTIAL_SUCCESS` or `FAILED` are excluded.
+Return the most recent realistic incident signals for display in Slack (id,
+service, severity, scope, scenario, error, age). Rows with `FAILED` are
+excluded. `SUCCESS` and `PARTIAL_SUCCESS` are allowed because a partial Gemini
+enrichment failure can still produce a valid Slack alert and persisted incident
+record.
 
 ### 4.2 Request
 
@@ -143,16 +147,13 @@ No request body. No Firestore. No Gemini.
 
 ### 4.3 BigQuery contract
 
-- **Dataset / table:** `aegis_incidents.incidents` (env: `BIGQUERY_DATASET`, `BIGQUERY_INCIDENTS_TABLE`).
-- **Filter:** completed, customer-facing checkout dependency incidents only:
-  - `terminal_status = 'SUCCESS'`
+- **Dataset / view:** `aegis_incidents.incidents_current_v` (env:
+  `BIGQUERY_DATASET`, `BIGQUERY_INCIDENTS_CURRENT_VIEW`).
+- **Filter:** successfully processed realistic incident signals:
+  - `terminal_status IN ('SUCCESS', 'PARTIAL_SUCCESS')`
   - severity is `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`
   - `error_type` is present
-  - `service_name = 'python-api'`
-  - `error_type` is `DownstreamTimeoutError` or `DownstreamBadResponseError`
-  - `short_message` starts with `Checkout failed`
-  - workload has `k8s-pod/app_kubernetes_io/part-of = aegis-ai` or is the known
-    `python-api` demo workload for legacy rows created before the final label set
+  - `incident_scope IN ('CUSTOMER_IMPACT', 'DEPENDENCY_SIGNAL')`
   - duplicate `incident_id` rows are collapsed to the newest row
 - **Order:** `created_at DESC`.
 - **Limit:** query parameter (default 10).
@@ -166,22 +167,22 @@ SELECT
   client_project_id,
   service_name,
   severity,
+  scenario,
+  incident_scope,
   error_type,
   short_message,
-  ai_summary
-FROM `{hub_project}.aegis_incidents.incidents`
+  ai_summary,
+  upstream_service,
+  path,
+  status_code,
+  demo_run_id
+FROM `{hub_project}.aegis_incidents.incidents_current_v`
 WHERE
-  terminal_status = 'SUCCESS'
+  terminal_status IN ('SUCCESS', 'PARTIAL_SUCCESS')
   AND severity IN ('ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY')
   AND error_type IS NOT NULL
   AND TRIM(error_type) != ''
-  AND service_name = 'python-api'
-  AND error_type IN ('DownstreamTimeoutError', 'DownstreamBadResponseError')
-  AND STARTS_WITH(short_message, 'Checkout failed')
-  AND (
-    JSON_VALUE(labels_json, '$."k8s-pod/app_kubernetes_io/part-of"') = 'aegis-ai'
-    OR service_name = 'python-api'
-  )
+  AND COALESCE(incident_scope, 'SERVICE_SIGNAL') IN ('CUSTOMER_IMPACT', 'DEPENDENCY_SIGNAL')
 QUALIFY ROW_NUMBER() OVER (
   PARTITION BY incident_id
   ORDER BY created_at DESC
@@ -203,10 +204,16 @@ LIMIT @limit
       "incident_id": "INC-2026-000041",
       "created_at": "2026-04-26T16:56:00Z",
       "client_project_id": "mock-client-dev",
-      "service_name": "java-api",
+      "service_name": "python-api",
       "severity": "ERROR",
-      "error_type": "OutOfMemoryError",
-      "short_message": "Java heap space",
+      "scenario": "PYTHON_DOWNSTREAM_TIMEOUT",
+      "incident_scope": "CUSTOMER_IMPACT",
+      "error_type": "DownstreamTimeoutError",
+      "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+      "upstream_service": "java-api",
+      "path": "/api/checkout",
+      "status_code": 504,
+      "demo_run_id": "professor-demo-final",
       "ai_summary": "Optional one-line from analyzer"
     }
   ]
@@ -220,11 +227,17 @@ LIMIT @limit
 | `incidents[].incident_id` | yes | Stable id for follow-up mentions |
 | `incidents[].created_at` | yes | ISO-8601 UTC |
 | `incidents[].client_project_id` | yes | For Gateway / user context |
-| `incidents[].service_name` | yes | |
-| `incidents[].severity` | yes | |
-| `incidents[].error_type` | recommended | |
-| `incidents[].short_message` | optional | |
-| `incidents[].ai_summary` | optional | |
+| `incidents[].service_name` | yes | Workload service name |
+| `incidents[].severity` | yes | Log severity |
+| `incidents[].scenario` | optional | Client scenario label |
+| `incidents[].incident_scope` | optional | `CUSTOMER_IMPACT`, `DEPENDENCY_SIGNAL`, or `SERVICE_SIGNAL` |
+| `incidents[].error_type` | recommended | Normalized error type |
+| `incidents[].short_message` | optional | Human-readable short message |
+| `incidents[].ai_summary` | optional | Initial Analyzer summary |
+| `incidents[].upstream_service` | optional | Dependency service name when available |
+| `incidents[].path` | optional | HTTP path when available |
+| `incidents[].status_code` | optional | HTTP status code when available |
+| `incidents[].demo_run_id` | optional | Demo/rehearsal grouping ID |
 
 **Slack Gateway:** may format this JSON into Slack mrkdwn (Gateway owns list layout unless you later add `slack_text` here too).
 
@@ -535,14 +548,16 @@ Optional later: `roles/logging.viewer` for recent ERROR log lines (low priority)
 
 ---
 
-## 9. BigQuery contract (read-only)
+## 9. BigQuery contract
 
-| Operation | Uses BQ? | Table |
+| Operation | Uses BQ? | Object |
 |-----------|----------|--------|
-| Latest incidents | Yes | `aegis_incidents.incidents` |
-| Incident query | No (MVP) | — |
+| Latest incidents | Yes | `aegis_incidents.incidents_current_v` |
+| Incident query events | Yes | `aegis_incidents.incident_events` |
 
-Hub bot roles: `bigquery.dataEditor`, `bigquery.jobUser` (shared SA; Query Processor only **SELECT** for latest incidents).
+Hub bot roles: `bigquery.dataEditor`, `bigquery.jobUser` (shared SA). Query
+Processor reads the current-incident view for `/aegis-latest-incidents` and
+appends user-query lifecycle events for audit/reporting.
 
 ---
 
@@ -580,7 +595,9 @@ Query Processor is not in this path. Documented for context: Analyzer sends aler
 | `ALLOWED_CLIENT_PROJECT_IDS` | tfvars list | Cross-project guard |
 | `FIRESTORE_DATABASE` | Firestore db id | Sessions |
 | `BIGQUERY_DATASET` | `aegis_incidents` | Latest incidents |
-| `BIGQUERY_INCIDENTS_TABLE` | `incidents` | Latest incidents |
+| `BIGQUERY_INCIDENTS_TABLE` | `incidents` | Backward-compatible incident snapshot table name |
+| `BIGQUERY_INCIDENT_EVENTS_TABLE` | `incident_events` | Query interaction lifecycle events |
+| `BIGQUERY_INCIDENTS_CURRENT_VIEW` | `incidents_current_v` | Latest incidents |
 | `VERTEX_MODEL` | optional | Gemini model id |
 
 Slack secrets are **not** on Query Processor.
@@ -591,7 +608,7 @@ Slack secrets are **not** on Query Processor.
 
 - Slack signing secret verification, Events API URL, `chat.postMessage`  
 - Pub/Sub consumption and incident normalization  
-- BigQuery **writes** and idempotency dedup store  
+- Incident snapshot writes and idempotency dedup store  
 - Initial Firestore session creation  
 - Slash commands other than `/aegis-latest-incidents` (e.g. `/aegis status`, `/aegis explain`, `/aegis help`) unless added later  
 - Kubernetes API live pod listing (deferred in M1)  

@@ -7,6 +7,7 @@ import com.aegis.mockclient.javaapi.filter.ObservabilityAttributes;
 import com.aegis.mockclient.javaapi.model.PricingResponse;
 import com.aegis.mockclient.javaapi.model.WorkResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,7 +29,7 @@ public class WorkloadController {
 	}
 
 	@GetMapping("/pricing")
-	public PricingResponse pricing(HttpServletRequest request) throws InterruptedException {
+	public Object pricing(HttpServletRequest request) throws InterruptedException {
 		request.setAttribute(ObservabilityAttributes.SCENARIO, "JAVA_PRICING");
 		applySlowMode();
 		if (chaosState.isPricingFailureActive()) {
@@ -38,6 +39,17 @@ public class WorkloadController {
 					ObservabilityAttributes.STACK_TRACE_PREVIEW,
 					"java-api pricing returned HTTP 503 for pricing requests");
 			throw new PricingUnavailableException();
+		}
+		if (chaosState.isPricingContractRegressionActive()) {
+			request.setAttribute(ObservabilityAttributes.SCENARIO, "JAVA_PRICING_CONTRACT_REGRESSION");
+			return Map.of(
+					"service_name", properties.serviceName(),
+					"client_project_id", properties.clientProjectId(),
+					"environment", properties.environment(),
+					"scenario", "JAVA_PRICING_CONTRACT_REGRESSION",
+					"currency", "USD",
+					"subtotal_cents", "invalid",
+					"tax_cents", TAX_CENTS);
 		}
 		return new PricingResponse(
 				properties.serviceName(),

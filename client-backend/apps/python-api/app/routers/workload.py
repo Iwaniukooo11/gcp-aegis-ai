@@ -1,9 +1,15 @@
 from fastapi import APIRouter, Request
 
 from app.config import Settings
-from app.context import correlation_id_var
+from app.context import correlation_id_var, demo_run_id_var
 from app.errors import error_response
-from app.java_client import DownstreamBadResponseError, DownstreamTimeoutError, JavaApiClient
+from app.failure_state import PythonFailureState
+from app.java_client import (
+    DownstreamBadResponseError,
+    DownstreamMalformedResponseError,
+    DownstreamTimeoutError,
+    JavaApiClient,
+)
 from app.observability import set_observability
 from app.schemas import CheckoutResponse, WorkResponse
 
@@ -21,6 +27,10 @@ def _java_client(request: Request) -> JavaApiClient:
     if override is not None:
         return override
     return JavaApiClient(_settings(request))
+
+
+def _failure_state(request: Request) -> PythonFailureState:
+    return request.app.state.failure_state
 
 
 def _checkout_failure_message(reason: str) -> str:
@@ -45,10 +55,11 @@ def work(request: Request) -> WorkResponse:
 async def checkout(request: Request) -> CheckoutResponse:
     settings = _settings(request)
     correlation_id = correlation_id_var.get() or "unknown"
+    demo_run_id = demo_run_id_var.get() or ""
     set_observability(request, scenario="PYTHON_CHECKOUT", upstream_service=UPSTREAM_SERVICE)
 
     try:
-        pricing = await _java_client(request).get_pricing(correlation_id)
+        pricing = await _java_client(request).get_pricing(correlation_id, demo_run_id)
     except DownstreamTimeoutError as exc:
         scenario = "PYTHON_DOWNSTREAM_TIMEOUT"
         error_type = exc.__class__.__name__
@@ -71,6 +82,28 @@ async def checkout(request: Request) -> CheckoutResponse:
             correlation_id=correlation_id,
             error_type=error_type,
         )
+    except DownstreamMalformedResponseError as exc:
+        scenario = "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION"
+        error_type = exc.__class__.__name__
+        reason = str(exc).strip() or "java-api pricing returned malformed response"
+        incident_message = _checkout_failure_message(reason)
+        set_observability(
+            request,
+            scenario=scenario,
+            error_type=error_type,
+            incident_message=incident_message,
+            stack_trace_preview=incident_message,
+            upstream_service=UPSTREAM_SERVICE,
+        )
+        return error_response(
+            status_code=502,
+            code="DOWNSTREAM_CONTRACT_REGRESSION",
+            message=incident_message,
+            service_name=settings.service_name,
+            scenario=scenario,
+            correlation_id=correlation_id,
+            error_type=error_type,
+        )
     except DownstreamBadResponseError as exc:
         scenario = "PYTHON_DOWNSTREAM_5XX"
         error_type = exc.__class__.__name__
@@ -87,6 +120,28 @@ async def checkout(request: Request) -> CheckoutResponse:
         return error_response(
             status_code=502,
             code="DOWNSTREAM_BAD_RESPONSE",
+            message=incident_message,
+            service_name=settings.service_name,
+            scenario=scenario,
+            correlation_id=correlation_id,
+            error_type=error_type,
+        )
+
+    if _failure_state(request).checkout_calculation_bug_active():
+        scenario = "PYTHON_CHECKOUT_CALCULATION_BUG"
+        error_type = "CheckoutCalculationError"
+        incident_message = _checkout_failure_message("checkout discount calculation produced invalid total")
+        set_observability(
+            request,
+            scenario=scenario,
+            error_type=error_type,
+            incident_message=incident_message,
+            stack_trace_preview=incident_message,
+            upstream_service=UPSTREAM_SERVICE,
+        )
+        return error_response(
+            status_code=500,
+            code="CHECKOUT_CALCULATION_FAILED",
             message=incident_message,
             service_name=settings.service_name,
             scenario=scenario,

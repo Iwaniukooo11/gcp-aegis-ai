@@ -10,11 +10,12 @@ This document defines the target behavior of the `incident-analyzer` Cloud Run s
 
 The **Incident Analyzer** is a private Cloud Run service in the **Aegis Hub** project.
 
-It receives exported error logs from Pub/Sub, normalizes them into the internal incident schema, performs Gemini-based analysis, seeds Firestore session state, sends a Slack alert payload to `slack-gateway`, and persists the final incident row in BigQuery with Slack handoff evidence when available.
+It receives exported error logs from Pub/Sub, normalizes them into the internal incident schema, performs Gemini-based analysis, seeds Firestore session state, sends a Slack alert payload to `slack-gateway`, persists the final incident snapshot row in BigQuery with Slack handoff evidence, and appends BigQuery lifecycle events for reporting.
 
 It is the **first write owner** for:
 
 - `aegis_incidents.incidents` in BigQuery
+- `aegis_incidents.incident_events` in BigQuery
 - `sessions/{incident_id}` in Firestore
 - a separate Firestore deduplication receipt record
 
@@ -26,7 +27,7 @@ flowchart LR
   TOPIC --> SUB[Push subscription]
   SUB --> IA[Incident Analyzer]
   IA --> GEM[Vertex AI Gemini]
-  IA --> BQ[(BigQuery incidents)]
+  IA --> BQ[(BigQuery incidents + events)]
   IA --> FS[(Firestore sessions)]
   IA --> RC[(Firestore incident receipts)]
   IA --> SG[Slack Gateway]
@@ -50,7 +51,8 @@ flowchart LR
 | Parse and normalize Cloud Logging export | **Incident Analyzer** |
 | Build and enforce idempotency key | **Incident Analyzer** |
 | Run Gemini incident analysis | **Incident Analyzer** |
-| Write incident row to BigQuery | **Incident Analyzer** |
+| Write final incident row to BigQuery | **Incident Analyzer** |
+| Append incident lifecycle events to BigQuery | **Incident Analyzer** |
 | Create incident session in Firestore | **Incident Analyzer** |
 | Create operational dedupe receipt in Firestore | **Incident Analyzer** |
 | Post to Slack | **Slack Gateway** |
@@ -148,7 +150,9 @@ Analyzer must extract at minimum:
 - main message and stack trace text if present
 - labels if present
 - structured `jsonPayload.incident_candidate`
-- structured `jsonPayload.service_name`, `error_type`, `scenario`, and `stack_trace_preview` when present
+- structured `jsonPayload.service_name`, `error_type`, `scenario`,
+  `stack_trace_preview`, `correlation_id`, `demo_run_id`, `http_method`,
+  `path`, `status_code`, and `upstream_service` when present
 
 Analyzer only creates incidents for logs that meet both conditions:
 
@@ -197,14 +201,18 @@ Analyzer should produce enough structured logs to diagnose why the event became 
 5. Build idempotency key and check the dedupe receipt store.
 6. If the receipt shows all downstream milestones completed, skip all downstream work and return success.
 7. Generate a new human-readable `incident_id`.
-8. Run Gemini step 1 to sanitize and normalize the log into internal incident schema fields.
-9. Run Gemini step 2 to classify, explain, and recommend.
-10. Run Gemini step 3 to generate Slack-ready alert text.
+8. Normalize the log into internal incident schema fields. Structured
+   `incident_candidate=true` logs use their JSON fields directly; fallback logs
+   use Gemini normalization.
+9. Classify, explain, and recommend. Known checkout/pricing demo scenarios use
+   deterministic business rules; unknown scenarios use Gemini.
+10. Generate Slack-ready alert text with the deterministic alert template.
 11. Create Firestore `sessions/{incident_id}`.
 12. Send alert payload to Slack Gateway.
-13. Write the final incident row to BigQuery with Slack channel/timestamp evidence when Gateway returned it.
-14. Mark each completed milestone on the Firestore receipt.
-15. Mark final terminal status and finish.
+13. Append lifecycle events as milestones complete.
+14. Write the final incident row to BigQuery with Slack channel/timestamp evidence when Gateway returned it.
+15. Mark each completed milestone on the Firestore receipt.
+16. Mark final terminal status and finish.
 
 ### 5.2 Rule ordering
 
@@ -294,11 +302,13 @@ BigQuery remains **one row per real incident occurrence**, not one row per retry
 
 ---
 
-## 7. Gemini contracts
+## 7. Analysis and alert contracts
 
-Gemini is required in this service and should be split into specialized steps.
+Gemini is required in this service for fallback/open-ended incident analysis.
+Known structured demo incidents should use deterministic facts from the log so
+the first alert is stable during the live demo.
 
-### 7.1 Gemini step 1 — sanitize and normalize
+### 7.1 Normalize
 
 Purpose:
 
@@ -321,7 +331,12 @@ Outputs:
 
 This step must avoid storing full raw stack traces when not necessary.
 
-### 7.2 Gemini step 2 — classify and recommend
+For structured client demo logs, Analyzer should prefer `jsonPayload` fields
+such as `incident_candidate`, `service_name`, `error_type`, `message`,
+`scenario`, `path`, `status_code`, `upstream_service`, `correlation_id`, and
+`demo_run_id` over free-form model extraction.
+
+### 7.2 Classify and recommend
 
 Purpose:
 
@@ -340,7 +355,12 @@ instead of free-form Gemini inference for the first summary. If
 `path=/api/checkout` and `upstream_service=java-api`, the alert should describe
 checkout impact and pricing dependency failure, not chaos mechanics.
 
-### 7.3 Gemini step 3 — Slack-ready text
+Known `PYTHON_CHECKOUT_CALCULATION_BUG` incidents must blame python-api checkout
+calculation logic, not java-api pricing. Known
+`PYTHON_DOWNSTREAM_CONTRACT_REGRESSION` incidents must describe a malformed
+pricing response contract.
+
+### 7.3 Slack-ready text
 
 Purpose:
 
@@ -349,6 +369,15 @@ Purpose:
 Output:
 
 - `formatted_message`
+
+The final alert text should be produced with a deterministic template:
+
+```text
+*INC-...* | Service: *service* | Severity: *ERROR* | Error: *error_type*
+*Summary:* ...
+*Recommendation:* ...
+_Reply with `@aegis-bot INC-... <your question>` for incident-specific analysis._
+```
 
 This is the primary message Slack Gateway should post if analysis succeeded.
 
@@ -373,22 +402,39 @@ Example shape:
 
 ## 8. BigQuery contract
 
-### 8.1 Dataset and table
+### 8.1 Dataset, tables, and views
 
 Use:
 
 - dataset: `aegis_incidents`
-- table: `incidents`
+- final snapshot table: `incidents`
+- append-only lifecycle table: `incident_events`
+- current incident view: `incidents_current_v`
+- demo report view: `incident_demo_report_v`
+- SLI/SLO report view: `incident_slo_report_v`
 
 This already exists in `terraform/aegis-hub/bigquery.tf`.
 
 ### 8.2 Write model
 
-BigQuery is **one row per real incident occurrence**.
+`incidents` is **one final snapshot row per real incident occurrence**.
 
 It is not one row per Pub/Sub delivery attempt.
 
 Duplicate redeliveries must be skipped after the receipt confirms that BigQuery, Firestore session creation, and Slack handoff all completed.
+
+`incident_events` is append-only. It records lifecycle milestones such as:
+
+- `RECEIVED`
+- `ANALYZED`
+- `SESSION_CREATED`
+- `SLACK_ALERT_SENT`
+- `BIGQUERY_PERSISTED`
+- `COMPLETED`
+- `FAILED`
+
+This models the lifecycle without requiring BigQuery row updates against
+recently streamed rows.
 
 ### 8.3 Existing table schema
 
@@ -399,15 +445,23 @@ Current Terraform schema includes these key fields:
 - `event_id`
 - `source_log_insert_id`
 - `client_project_id`
+- `correlation_id`
+- `demo_run_id`
 - `resource_type`
 - `cluster_name`
 - `namespace`
 - `service_name`
 - `pod_name`
 - `severity`
+- `scenario`
+- `incident_scope`
 - `error_type`
 - `short_message`
 - `stack_trace_preview`
+- `http_method`
+- `path`
+- `status_code`
+- `upstream_service`
 - `labels_json`
 - `ai_summary`
 - `ai_recommendation`
@@ -429,7 +483,13 @@ Current Terraform schema includes these key fields:
 | `incident_id` | Human-readable incident identifier |
 | `idempotency_key` | Stable dedupe key for same real event |
 | `source_log_insert_id` | Cloud Logging `insertId` if available |
+| `correlation_id` | Request correlation ID from the client workload |
+| `demo_run_id` | Rehearsal/demo grouping ID from `X-Demo-Run-ID` |
+| `scenario` | Client-defined realistic failure scenario |
+| `incident_scope` | `CUSTOMER_IMPACT`, `DEPENDENCY_SIGNAL`, or `SERVICE_SIGNAL` |
 | `stack_trace_preview` | Sanitized, truncated trace or log preview |
+| `http_method` / `path` / `status_code` | HTTP request context when available |
+| `upstream_service` | Dependency service when available |
 | `ai_summary` | Gemini step 2 summary |
 | `ai_recommendation` | Gemini step 2 recommendation |
 | `slack_channel` | Optional value if known later from Gateway |
@@ -696,6 +756,7 @@ Recommended practical constraints:
 | `ENVIRONMENT` | Environment label |
 | `BIGQUERY_DATASET` | BigQuery dataset |
 | `BIGQUERY_INCIDENTS_TABLE` | BigQuery table |
+| `BIGQUERY_INCIDENT_EVENTS_TABLE` | BigQuery lifecycle events table |
 | `FIRESTORE_DATABASE` | Firestore database |
 
 ### 13.2 Recommended additions
