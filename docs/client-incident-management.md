@@ -29,6 +29,10 @@ Do not enable automatic incidents during a professor demo. Constant random
 failures make the Slack thread noisy, pollute BigQuery, and make it harder to
 prove that one specific customer action produced one specific incident.
 
+During the professor demo, keep Hub Cloud Run services warm with
+`cloud_run_min_instances=1`. This avoids Slack slash command and app mention
+cold-start delays. Set it back to `0` after the demo to save credits.
+
 The normal demo frequency is:
 
 ```text
@@ -136,6 +140,19 @@ For the primary checkout latency incident, Aegis should:
 - report real Cloud Monitoring CPU and memory facts when asked
 - avoid claiming CPU or memory caused the issue when metrics are normal
 - avoid describing the primary scenario as chaos engineering
+
+`/aegis-latest-incidents` is intentionally professor-facing. It lists only
+customer-facing checkout incidents from `python-api`:
+
+```text
+DownstreamTimeoutError
+DownstreamBadResponseError
+short_message starts with "Checkout failed"
+```
+
+Direct `java-api` rows from the optional pricing-unavailable scenario may still
+be persisted for audit/debugging, but they are hidden from the latest-incidents
+Slack command so the demo stays focused on customer impact.
 
 The BigQuery row should include:
 
