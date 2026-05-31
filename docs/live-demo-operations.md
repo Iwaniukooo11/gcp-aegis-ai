@@ -38,6 +38,18 @@ Build and deploy all Hub Cloud Run services:
 PROJECT=aegis-hub-2137 REGION=europe-central2 bash aegis-hub-code/deploy.sh
 ```
 
+Keep Hub Cloud Run warm for the professor demo:
+
+```bash
+cd terraform/aegis-hub
+terraform apply -var="cloud_run_min_instances=1"
+cd ../..
+```
+
+This keeps Slack Gateway, Incident Analyzer, and Query Processor ready so Slack
+commands and follow-up answers do not hit cold-start delays. Set it back to `0`
+after the demo if credits matter.
+
 If Slack secrets are missing or rotated, add new versions:
 
 ```bash
@@ -139,9 +151,12 @@ WHERE
   AND severity IN ("ERROR", "CRITICAL", "ALERT", "EMERGENCY")
   AND error_type IS NOT NULL
   AND TRIM(error_type) != ""
+  AND service_name = "python-api"
+  AND error_type IN ("DownstreamTimeoutError", "DownstreamBadResponseError")
+  AND STARTS_WITH(short_message, "Checkout failed")
   AND (
     JSON_VALUE(labels_json, '$."k8s-pod/app_kubernetes_io/part-of"') = "aegis-ai"
-    OR service_name IN ("java-api", "python-api", "python-worker")
+    OR service_name = "python-api"
   )
 ORDER BY created_at DESC
 LIMIT 5'
@@ -152,6 +167,10 @@ Check Slack:
 ```text
 /aegis-latest-incidents 5
 ```
+
+The latest incidents list should show only realistic checkout dependency
+incidents. Older `/chaos/*`, startup, and direct upstream service rows are not
+part of the professor-facing list.
 
 ## Live Demo Flow
 
@@ -348,6 +367,17 @@ cd ../..
 ```
 
 Do not run Hub destroy right before the demo. Recreating Slack secrets and app URLs costs time and creates avoidable risk.
+
+Credit-saving Hub warm-down:
+
+```bash
+cd terraform/aegis-hub
+terraform apply -var="cloud_run_min_instances=0"
+cd ../..
+```
+
+This keeps Hub resources deployed but allows Cloud Run services to scale to
+zero again.
 
 ## Minimal Daily Routine
 

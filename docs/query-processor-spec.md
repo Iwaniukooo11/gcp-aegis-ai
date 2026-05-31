@@ -144,13 +144,15 @@ No request body. No Firestore. No Gemini.
 ### 4.3 BigQuery contract
 
 - **Dataset / table:** `aegis_incidents.incidents` (env: `BIGQUERY_DATASET`, `BIGQUERY_INCIDENTS_TABLE`).
-- **Filter:** completed application incidents only:
+- **Filter:** completed, customer-facing checkout dependency incidents only:
   - `terminal_status = 'SUCCESS'`
   - severity is `ERROR`, `CRITICAL`, `ALERT`, or `EMERGENCY`
   - `error_type` is present
-  - workload has `k8s-pod/app_kubernetes_io/part-of = aegis-ai` or is a known
-    demo workload service (`java-api`, `python-api`, `python-worker`) for
-    legacy rows created before the final label set
+  - `service_name = 'python-api'`
+  - `error_type` is `DownstreamTimeoutError` or `DownstreamBadResponseError`
+  - `short_message` starts with `Checkout failed`
+  - workload has `k8s-pod/app_kubernetes_io/part-of = aegis-ai` or is the known
+    `python-api` demo workload for legacy rows created before the final label set
   - duplicate `incident_id` rows are collapsed to the newest row
 - **Order:** `created_at DESC`.
 - **Limit:** query parameter (default 10).
@@ -173,9 +175,12 @@ WHERE
   AND severity IN ('ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY')
   AND error_type IS NOT NULL
   AND TRIM(error_type) != ''
+  AND service_name = 'python-api'
+  AND error_type IN ('DownstreamTimeoutError', 'DownstreamBadResponseError')
+  AND STARTS_WITH(short_message, 'Checkout failed')
   AND (
     JSON_VALUE(labels_json, '$."k8s-pod/app_kubernetes_io/part-of"') = 'aegis-ai'
-    OR service_name IN ('java-api', 'python-api', 'python-worker')
+    OR service_name = 'python-api'
   )
 QUALIFY ROW_NUMBER() OVER (
   PARTITION BY incident_id
