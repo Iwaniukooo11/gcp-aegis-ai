@@ -105,6 +105,8 @@ def _extract_log_fields(log_entry: dict) -> dict:
         "text_payload": log_entry.get("textPayload", ""),
         "json_payload": payload,
         "labels": log_entry.get("labels", {}),
+        "correlation_id": payload.get("correlation_id", ""),
+        "demo_run_id": payload.get("demo_run_id", ""),
         "incident_candidate": _is_true(payload.get("incident_candidate")),
         "scenario": payload.get("scenario", ""),
         "error_type": payload.get("error_type", ""),
@@ -217,6 +219,38 @@ def _build_fallback_text(incident_id: str, client_project_id: str, service_name:
     )
 
 
+def _append_lifecycle_event(
+    event_type: str,
+    incident_id: str,
+    idem_key: str,
+    fields: dict,
+    *,
+    service_name: str | None = None,
+    error_type: str | None = None,
+    incident_scope: str | None = None,
+    details: dict | None = None,
+) -> None:
+    try:
+        row = bigquery_incidents.build_incident_event(
+            incident_id=incident_id,
+            idempotency_key=idem_key,
+            event_type=event_type,
+            client_project_id=fields.get("client_project_id", ""),
+            service_name=service_name or fields.get("service_name", ""),
+            scenario=fields.get("scenario", ""),
+            incident_scope=incident_scope or "",
+            severity=fields.get("severity", ""),
+            error_type=error_type or fields.get("error_type", ""),
+            correlation_id=fields.get("correlation_id", ""),
+            demo_run_id=fields.get("demo_run_id", ""),
+            actor="incident-analyzer",
+            details=details,
+        )
+        bigquery_incidents.insert_event(row, insert_id=f"{idem_key}:{event_type}")
+    except Exception as exc:
+        logger.warning("BigQuery lifecycle event %s failed for %s: %s", event_type, incident_id, exc)
+
+
 @router.post("/pubsub/push", status_code=status.HTTP_200_OK)
 async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
     """Receive an authenticated Pub/Sub push message and process it as an incident."""
@@ -285,6 +319,8 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
                 "slack_handoff_succeeded": False,
             }
 
+    _append_lifecycle_event("RECEIVED", incident_id, idem_key, fields)
+
     analysis = _analyze_or_load_from_receipt(log_entry, fields, incident_id, idem_key, receipt)
     normalized = analysis["normalized"]
     classification = analysis["classification"]
@@ -294,6 +330,21 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
     ai_summary = classification.get("ai_summary", "")
     ai_recommendation = classification.get("ai_recommendation", "")
     service_name = normalized.get("service_name") or fields["service_name"]
+    incident_scope = bigquery_incidents.classify_incident_scope(
+        service_name,
+        fields.get("path", ""),
+        fields.get("upstream_service", ""),
+    )
+    _append_lifecycle_event(
+        "ANALYZED",
+        incident_id,
+        idem_key,
+        fields,
+        service_name=service_name,
+        error_type=normalized.get("error_type", ""),
+        incident_scope=incident_scope,
+        details={"terminal_status": terminal_status},
+    )
     fallback_text = _build_fallback_text(
         incident_id,
         fields["client_project_id"],
@@ -322,6 +373,9 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
                 error_type=normalized.get("error_type", ""),
                 ai_summary=ai_summary,
                 initial_model_content=initial_content,
+                correlation_id=fields.get("correlation_id", ""),
+                demo_run_id=fields.get("demo_run_id", ""),
+                incident_scope=incident_scope,
                 scenario=fields.get("scenario", ""),
                 short_message=normalized.get("short_message", "") or fields.get("message", ""),
                 stack_trace_preview=normalized.get("stack_trace_preview", "") or fields.get("stack_trace_preview", ""),
@@ -333,8 +387,27 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
             )
             firestore_sessions.update_receipt(idem_key, {"session_created": True})
             receipt["session_created"] = True
+            _append_lifecycle_event(
+                "SESSION_CREATED",
+                incident_id,
+                idem_key,
+                fields,
+                service_name=service_name,
+                error_type=normalized.get("error_type", ""),
+                incident_scope=incident_scope,
+            )
         except Exception as exc:
             logger.error("Firestore session creation failed for %s: %s", incident_id, exc)
+            _append_lifecycle_event(
+                "FAILED",
+                incident_id,
+                idem_key,
+                fields,
+                service_name=service_name,
+                error_type=normalized.get("error_type", ""),
+                incident_scope=incident_scope,
+                details={"stage": "session_create", "error": type(exc).__name__},
+            )
             raise HTTPException(status_code=500, detail="firestore_session_failed") from exc
 
     slack_channel = receipt.get("slack_channel")
@@ -369,14 +442,44 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
                 },
             )
             receipt["slack_handoff_succeeded"] = True
+            _append_lifecycle_event(
+                "SLACK_ALERT_SENT",
+                incident_id,
+                idem_key,
+                fields,
+                service_name=service_name,
+                error_type=normalized.get("error_type", ""),
+                incident_scope=incident_scope,
+                details={"slack_channel": slack_channel, "slack_message_ts": slack_message_ts},
+            )
         except Exception as exc:
             logger.error("Slack Gateway handoff failed for %s: %s", incident_id, exc)
+            _append_lifecycle_event(
+                "FAILED",
+                incident_id,
+                idem_key,
+                fields,
+                service_name=service_name,
+                error_type=normalized.get("error_type", ""),
+                incident_scope=incident_scope,
+                details={"stage": "slack_handoff", "error": type(exc).__name__},
+            )
             raise HTTPException(status_code=500, detail="slack_gateway_failed") from exc
 
     if not receipt.get("bigquery_persisted"):
         try:
             if bigquery_incidents.incident_exists_by_idempotency_key(idem_key):
                 firestore_sessions.update_receipt(idem_key, {"bigquery_persisted": True})
+                _append_lifecycle_event(
+                    "BIGQUERY_PERSISTED",
+                    incident_id,
+                    idem_key,
+                    fields,
+                    service_name=service_name,
+                    error_type=normalized.get("error_type", ""),
+                    incident_scope=incident_scope,
+                    details={"already_exists": True},
+                )
             else:
                 row = bigquery_incidents.build_incident_row(
                     incident_id=incident_id,
@@ -384,15 +487,23 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
                     event_id=f"{fields['client_project_id']}-{fields['insert_id']}-{fields['timestamp']}",
                     source_log_insert_id=fields["insert_id"],
                     client_project_id=fields["client_project_id"],
+                    correlation_id=fields.get("correlation_id", ""),
+                    demo_run_id=fields.get("demo_run_id", ""),
                     resource_type=fields["resource_type"],
                     cluster_name=fields["cluster_name"],
                     namespace=fields["namespace"],
                     service_name=service_name,
                     pod_name=fields["pod_name"],
                     severity=fields["severity"],
+                    scenario=fields.get("scenario", ""),
+                    incident_scope=incident_scope,
                     error_type=normalized.get("error_type", ""),
                     short_message=normalized.get("short_message", ""),
                     stack_trace_preview=normalized.get("stack_trace_preview", ""),
+                    http_method=fields.get("http_method", ""),
+                    path=fields.get("path", ""),
+                    status_code=fields.get("status_code"),
+                    upstream_service=fields.get("upstream_service", ""),
                     labels_json=json.dumps(fields["labels"]),
                     ai_summary=ai_summary,
                     ai_recommendation=ai_recommendation,
@@ -406,9 +517,38 @@ async def receive_pubsub(envelope: PubSubEnvelope, request: Request) -> dict:
                 )
                 bigquery_incidents.insert_incident(row, insert_id=idem_key)
                 firestore_sessions.update_receipt(idem_key, {"bigquery_persisted": True})
+                _append_lifecycle_event(
+                    "BIGQUERY_PERSISTED",
+                    incident_id,
+                    idem_key,
+                    fields,
+                    service_name=service_name,
+                    error_type=normalized.get("error_type", ""),
+                    incident_scope=incident_scope,
+                )
         except Exception as exc:
             logger.error("BigQuery insert failed for %s: %s", incident_id, exc)
+            _append_lifecycle_event(
+                "FAILED",
+                incident_id,
+                idem_key,
+                fields,
+                service_name=service_name,
+                error_type=normalized.get("error_type", ""),
+                incident_scope=incident_scope,
+                details={"stage": "bigquery_insert", "error": type(exc).__name__},
+            )
             raise HTTPException(status_code=500, detail="bigquery_insert_failed") from exc
 
+    _append_lifecycle_event(
+        "COMPLETED",
+        incident_id,
+        idem_key,
+        fields,
+        service_name=service_name,
+        error_type=normalized.get("error_type", ""),
+        incident_scope=incident_scope,
+        details={"terminal_status": terminal_status},
+    )
     logger.info("Incident %s processed with status %s", incident_id, terminal_status)
     return {"status": terminal_status, "incident_id": incident_id}

@@ -1,11 +1,10 @@
 """Vertex AI / Gemini integration for Incident Analyzer.
 
-All three Gemini steps use single-turn generate_content — no chat history
-is needed here because the input is always the raw log payload, not a
-conversation. Firestore is populated after these steps run.
+Gemini uses single-turn generate_content — no chat history is needed here
+because the input is always the raw log payload, not a conversation.
+Firestore is populated after these steps run.
 """
 import json
-import os
 
 import vertexai
 from vertexai.generative_models import GenerationConfig, GenerativeModel
@@ -42,14 +41,49 @@ def _structured_payload(raw_log: dict) -> dict:
     return decoded if isinstance(decoded, dict) else {}
 
 
-def _checkout_dependency_classification(raw_log: dict) -> dict | None:
+def _structured_incident_normalization(raw_log: dict) -> dict | None:
     payload = _structured_payload(raw_log)
-    if payload.get("path") != "/api/checkout" or payload.get("upstream_service") != "java-api":
+    if not payload.get("incident_candidate") or not payload.get("error_type"):
         return None
 
+    short_message = str(payload.get("message") or payload.get("stack_trace_preview") or "").strip()
+    return {
+        "error_type": str(payload.get("error_type") or ""),
+        "short_message": short_message[:120],
+        "stack_trace_preview": str(payload.get("stack_trace_preview") or short_message)[:500],
+        "service_name": str(payload.get("service_name") or ""),
+        "severity": str(raw_log.get("severity") or payload.get("severity") or "ERROR").upper(),
+    }
+
+
+def _business_incident_classification(raw_log: dict) -> dict | None:
+    payload = _structured_payload(raw_log)
     error_type = str(payload.get("error_type") or "")
+    scenario = str(payload.get("scenario") or "")
     message = str(payload.get("message") or payload.get("stack_trace_preview") or "").strip()
-    if "timeout" in error_type.lower() or "timeout" in message.lower():
+    path = str(payload.get("path") or "")
+    upstream_service = str(payload.get("upstream_service") or "")
+    service_name = str(payload.get("service_name") or "")
+
+    if path == "/api/checkout" and (
+        scenario == "PYTHON_CHECKOUT_CALCULATION_BUG" or error_type == "CheckoutCalculationError"
+    ):
+        return {
+            "ai_summary": (
+                "Customer checkout failed inside python-api because the checkout calculation produced "
+                "an invalid total."
+            ),
+            "ai_recommendation": (
+                "Inspect python-api checkout calculation and discount logic, then check recent code or "
+                "configuration changes before rolling forward or back."
+            ),
+        }
+
+    if path == "/api/checkout" and upstream_service == "java-api" and (
+        scenario == "PYTHON_DOWNSTREAM_TIMEOUT"
+        or "timeout" in error_type.lower()
+        or "timeout" in message.lower()
+    ):
         return {
             "ai_summary": (
                 "Customer checkout failed because the java-api pricing dependency did not respond "
@@ -61,16 +95,72 @@ def _checkout_dependency_classification(raw_log: dict) -> dict | None:
             ),
         }
 
-    return {
-        "ai_summary": (
-            "Customer checkout failed because the java-api pricing dependency returned an error "
-            "to python-api."
-        ),
-        "ai_recommendation": (
-            "Inspect java-api pricing health, recent logs, and recent rollout or configuration changes; "
-            "use Monitoring metrics to confirm whether CPU or memory pressure contributed."
-        ),
-    }
+    if path == "/api/checkout" and upstream_service == "java-api" and (
+        scenario == "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION"
+        or error_type == "DownstreamMalformedResponseError"
+    ):
+        return {
+            "ai_summary": (
+                "Customer checkout failed because java-api returned a malformed pricing response."
+            ),
+            "ai_recommendation": (
+                "Inspect the java-api pricing response contract, recent deployments, and schema changes; "
+                "verify python-api still receives subtotal, tax, currency, and total fields."
+            ),
+        }
+
+    if path == "/api/checkout" and upstream_service == "java-api":
+        return {
+            "ai_summary": (
+                "Customer checkout failed because the java-api pricing dependency returned an error "
+                "to python-api."
+            ),
+            "ai_recommendation": (
+                "Inspect java-api pricing health, recent logs, and recent rollout or configuration changes; "
+                "use Monitoring metrics to confirm whether CPU or memory pressure contributed."
+            ),
+        }
+
+    if service_name == "java-api" and (
+        scenario == "JAVA_PRICING_5XX" or error_type == "PricingUnavailableException"
+    ):
+        return {
+            "ai_summary": "java-api could not serve pricing because its pricing backend returned HTTP 503.",
+            "ai_recommendation": (
+                "Inspect java-api pricing backend health, recent dependency errors, and pod metrics; "
+                "confirm whether this dependency signal also caused python-api checkout failures."
+            ),
+        }
+
+    return None
+
+
+def _fallback_value(value: object, default: str) -> str:
+    text = str(value or "").strip()
+    return text if text else default
+
+
+def _slack_line(text: str) -> str:
+    return " ".join(str(text).strip().split())
+
+
+def _deterministic_slack_alert(incident_id: str, normalized: dict, classification: dict) -> str:
+    service_name = _fallback_value(normalized.get("service_name"), "unknown-service")
+    severity = _fallback_value(normalized.get("severity"), "ERROR")
+    error_type = _fallback_value(normalized.get("error_type"), "unknown-error")
+    ai_summary = _fallback_value(classification.get("ai_summary"), "Incident detected.")
+    ai_recommendation = _fallback_value(
+        classification.get("ai_recommendation"),
+        "Inspect service logs, recent changes, and Cloud Monitoring metrics.",
+    )
+    return "\n".join(
+        [
+            f"*{incident_id}* | Service: *{service_name}* | Severity: *{severity}* | Error: *{error_type}*",
+            f"*Summary:* {_slack_line(ai_summary)}",
+            f"*Recommendation:* {_slack_line(ai_recommendation)}",
+            f"_Reply with `@aegis-bot {incident_id} <your question>` for incident-specific analysis._",
+        ]
+    )
 
 
 def normalize_log(raw_log: dict) -> dict:
@@ -79,6 +169,10 @@ def normalize_log(raw_log: dict) -> dict:
     Returns a dict with keys: error_type, short_message, stack_trace_preview,
     service_name, severity.
     """
+    structured = _structured_incident_normalization(raw_log)
+    if structured is not None:
+        return structured
+
     model = _get_model()
     system_prompt = (
         "You are an SRE incident normalizer. "
@@ -107,7 +201,7 @@ def classify_incident(normalized: dict, raw_log: dict) -> dict:
 
     Returns a dict with keys: ai_summary (string), ai_recommendation (string).
     """
-    business_classification = _checkout_dependency_classification(raw_log)
+    business_classification = _business_incident_classification(raw_log)
     if business_classification is not None:
         return business_classification
 
@@ -137,26 +231,8 @@ def classify_incident(normalized: dict, raw_log: dict) -> dict:
 
 
 def format_slack_alert(incident_id: str, normalized: dict, classification: dict) -> str:
-    """Gemini step 3 — produce a ready-to-post Slack mrkdwn alert string.
+    """Produce a ready-to-post Slack mrkdwn alert string.
 
     Returns a plain Slack mrkdwn string (no JSON wrapper).
     """
-    model = _get_model()
-    system_prompt = (
-        "You are formatting an SRE incident alert for Slack (mrkdwn). "
-        "Use *bold* for important values. Keep it concise — max 5 lines. "
-        "Include: incident ID, service, error type, severity, AI summary, recommendation. "
-        "Do not add chaos wording unless the provided AI summary or recommendation says chaos. "
-        "End with a hint: reply with @aegis-bot <incident_id> <your question>. "
-        "Return ONLY the Slack mrkdwn string, no JSON."
-    )
-    payload = {
-        "incident_id": incident_id,
-        **normalized,
-        **classification,
-    }
-    response = model.generate_content(
-        [system_prompt, json.dumps(payload, default=str)],
-        generation_config=GenerationConfig(temperature=0.3),
-    )
-    return response.text.strip()
+    return _deterministic_slack_alert(incident_id, normalized, classification)

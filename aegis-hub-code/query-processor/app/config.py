@@ -13,12 +13,14 @@ class Settings(BaseSettings):
     environment: str = "dev"
     bigquery_dataset: str
     bigquery_incidents_table: str
+    bigquery_incident_events_table: str = "incident_events"
+    bigquery_incidents_current_view: str = "incidents_current_v"
     firestore_database: str
     vertex_model: str = "gemini-2.5-flash"
     allowed_client_project_ids: str = ""
     session_ttl_hours: int = 24
 
-    @field_validator("gcp_project", "gcp_region", "bigquery_dataset", "bigquery_incidents_table", "firestore_database")
+    @field_validator("gcp_project", "gcp_region", "bigquery_dataset", "bigquery_incidents_table", "bigquery_incident_events_table", "bigquery_incidents_current_view", "firestore_database")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
         if not v.strip():

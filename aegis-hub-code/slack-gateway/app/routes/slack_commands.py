@@ -24,13 +24,16 @@ def _format_incident_line(inc: dict) -> str:
     age = f"{mins}m ago" if mins is not None else "unknown age"
     short = inc.get("short_message") or ""
     error_type = inc.get("error_type") or ""
+    scope = inc.get("incident_scope") or "UNKNOWN"
+    scenario = inc.get("scenario") or ""
     if short.strip() == "Request completed" and error_type:
         short = error_type
     elif not short.strip() and error_type:
         short = error_type
+    scenario_suffix = f" | {scenario}" if scenario else ""
     return (
         f"• *{inc['incident_id']}* — {inc.get('service_name', '?')} "
-        f"| {inc.get('severity', '?')} | {age}\n  {short}"
+        f"| {inc.get('severity', '?')} | {scope}{scenario_suffix} | {age}\n  {short}"
     )
 
 
