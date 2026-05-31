@@ -76,6 +76,17 @@ variable "budget_alert_thresholds" {
   default     = [0.5, 0.9, 1.0]
 }
 
+variable "cloud_run_min_instances" {
+  description = "Minimum Cloud Run instances for Hub services. Set to 1 for live demos to avoid cold-start timeouts; set back to 0 after the demo to save credits."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.cloud_run_min_instances >= 0 && var.cloud_run_min_instances <= 3
+    error_message = "cloud_run_min_instances must be between 0 and 3."
+  }
+}
+
 # ------------------------------------------------------------------------------
 # DUMMY CONTAINER IMAGES (For Initial Setup)
 # ------------------------------------------------------------------------------

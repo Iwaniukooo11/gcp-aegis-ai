@@ -55,7 +55,7 @@ resource "google_cloud_run_v2_service" "slack_gateway" {
       }
     }
     scaling {
-      min_instance_count = 0
+      min_instance_count = var.cloud_run_min_instances
       max_instance_count = 5
     }
   }
@@ -126,7 +126,7 @@ resource "google_cloud_run_v2_service" "incident_analyzer" {
       }
     }
     scaling {
-      min_instance_count = 0
+      min_instance_count = var.cloud_run_min_instances
       max_instance_count = 10
     }
   }
@@ -185,7 +185,7 @@ resource "google_cloud_run_v2_service" "query_processor" {
       }
     }
     scaling {
-      min_instance_count = 0
+      min_instance_count = var.cloud_run_min_instances
       max_instance_count = 5
     }
   }
