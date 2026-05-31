@@ -140,24 +140,18 @@ gcloud pubsub subscriptions pull aegis-dead-letter-pull \
   --auto-ack
 ```
 
-Check recent successful incidents:
+Check recent successful incidents through the reporting view:
 
 ```bash
 bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
-SELECT incident_id, service_name, error_type, severity, created_at
-FROM `aegis-hub-2137.aegis_incidents.incidents`
+SELECT incident_id, service_name, scenario, incident_scope, error_type, severity, created_at
+FROM `aegis-hub-2137.aegis_incidents.incidents_current_v`
 WHERE
-  terminal_status = "SUCCESS"
+  terminal_status IN ("SUCCESS", "PARTIAL_SUCCESS")
   AND severity IN ("ERROR", "CRITICAL", "ALERT", "EMERGENCY")
   AND error_type IS NOT NULL
   AND TRIM(error_type) != ""
-  AND service_name = "python-api"
-  AND error_type IN ("DownstreamTimeoutError", "DownstreamBadResponseError")
-  AND STARTS_WITH(short_message, "Checkout failed")
-  AND (
-    JSON_VALUE(labels_json, '$."k8s-pod/app_kubernetes_io/part-of"') = "aegis-ai"
-    OR service_name = "python-api"
-  )
+  AND incident_scope IN ("CUSTOMER_IMPACT", "DEPENDENCY_SIGNAL")
 ORDER BY created_at DESC
 LIMIT 5'
 ```
@@ -168,9 +162,9 @@ Check Slack:
 /aegis-latest-incidents 5
 ```
 
-The latest incidents list should show only realistic checkout dependency
-incidents. Older `/chaos/*`, startup, and direct upstream service rows are not
-part of the professor-facing list.
+The latest incidents list should show only realistic incident signals. Older
+`/chaos/*`, startup, INFO, and success request rows are not part of the
+professor-facing list.
 
 ## Live Demo Flow
 
@@ -227,8 +221,19 @@ Get the latest incident:
 
 ```bash
 bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
-SELECT incident_id, idempotency_key, service_name, error_type, severity, slack_message_ts, created_at
-FROM `aegis-hub-2137.aegis_incidents.incidents`
+SELECT
+  incident_id,
+  idempotency_key,
+  service_name,
+  scenario,
+  incident_scope,
+  error_type,
+  severity,
+  correlation_id,
+  demo_run_id,
+  slack_message_ts,
+  created_at
+FROM `aegis-hub-2137.aegis_incidents.incidents_current_v`
 ORDER BY created_at DESC
 LIMIT 1'
 ```
@@ -242,7 +247,9 @@ curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   "https://firestore.googleapis.com/v1/projects/aegis-hub-2137/databases/(default)/documents/sessions/${INCIDENT_ID}"
 ```
 
-The session must include `client_project_id`, `service_name`, `cluster_name`, `namespace`, `pod_name`, `error_type`, `messages`, and `log_timestamp`.
+The session must include `client_project_id`, `service_name`, `cluster_name`,
+`namespace`, `pod_name`, `scenario`, `incident_scope`, `correlation_id`,
+`demo_run_id`, `error_type`, `messages`, and `log_timestamp`.
 
 Verify Cloud Monitoring has real client metrics around the incident:
 
@@ -278,7 +285,10 @@ Optional pricing-unavailable demo:
 
 ```bash
 curl -i -X POST "http://localhost:8080/admin/failures/pricing-unavailable?seconds=60"
-curl -i -H "X-Correlation-ID: demo-downstream-001" "http://localhost:8000/api/checkout"
+curl -i \
+  -H "X-Correlation-ID: demo-downstream-001" \
+  -H "X-Demo-Run-ID: professor-demo-final" \
+  "http://localhost:8000/api/checkout"
 ```
 
 Equivalent scripted flow:
@@ -290,13 +300,36 @@ Equivalent scripted flow:
 
 This produces a realistic HTTP 502 checkout incident. It may also produce a
 separate `java-api` pricing incident because the upstream service itself returns
-HTTP 503. That is acceptable, but it is noisier than the latency demo.
+HTTP 503. That is acceptable when the row is marked `DEPENDENCY_SIGNAL`.
+
+Optional pricing-contract-regression demo:
+
+```bash
+./client-backend/scripts/demo-pricing-contract-regression.sh
+./client-backend/scripts/demo-reset-failures.sh
+```
+
+This simulates a bad upstream deploy: `java-api` returns malformed pricing
+data, then `python-api` rejects it and raises
+`PYTHON_DOWNSTREAM_CONTRACT_REGRESSION`.
+
+Optional checkout-calculation-bug demo:
+
+```bash
+./client-backend/scripts/demo-checkout-calculation-bug.sh
+./client-backend/scripts/demo-reset-failures.sh
+```
+
+This simulates an application bug in the customer-facing checkout path after a
+successful pricing call.
 
 Check or clear active client failure windows:
 
 ```bash
 curl -fsS "http://localhost:8080/admin/failures"
+curl -fsS "http://localhost:8000/admin/failures"
 curl -fsS -X POST "http://localhost:8080/admin/failures/reset"
+curl -fsS -X POST "http://localhost:8000/admin/failures/reset"
 ```
 
 Fallback direct exception smoke test:
@@ -308,6 +341,48 @@ curl -i -H "X-Correlation-ID: demo-python-fallback-$(date +%s)" \
 
 Use this only if the dependency demo is blocked. It is less compelling because
 the bot can correctly identify it as an intentional chaos endpoint.
+
+## BigQuery Analytics Checks
+
+Check the lifecycle path:
+
+```bash
+INCIDENT_ID="INC-YYYY-NNNNNN"
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false "
+SELECT event_type, event_timestamp, actor, details_json
+FROM \`aegis-hub-2137.aegis_incidents.incident_events\`
+WHERE incident_id = '${INCIDENT_ID}'
+ORDER BY event_timestamp"
+```
+
+Check demo reporting:
+
+```bash
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
+SELECT *
+FROM `aegis-hub-2137.aegis_incidents.incident_demo_report_v`
+ORDER BY incident_date DESC, demo_run_id DESC, scenario
+LIMIT 50'
+```
+
+Check SLI/SLO evidence:
+
+```bash
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
+SELECT *
+FROM `aegis-hub-2137.aegis_incidents.incident_slo_report_v`
+ORDER BY incident_date DESC
+LIMIT 7'
+```
+
+Clean historical dirty data only after making a backup and only when BigQuery
+has no streaming buffer:
+
+```bash
+KEEP_DEMO_RUN_ID=final-polished-demo-YYYYMMDD-HHMMSS \
+PROJECT_ID=aegis-hub-2137 \
+./scripts/cleanup-demo-incidents.sh
+```
 
 ## Debug Commands
 

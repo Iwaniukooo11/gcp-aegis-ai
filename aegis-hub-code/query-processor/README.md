@@ -6,7 +6,7 @@ conversation history.
 
 ## Responsibilities
 
-- `GET /v1/incidents/latest?limit=N` — BigQuery SELECT, no AI, no Firestore
+- `GET /v1/incidents/latest?limit=N` — BigQuery current-view SELECT, no AI, no Firestore
 - `POST /v1/incidents/{incident_id}/query` — full 3-step Gemini pipeline:
   1. Load Firestore session, append user turn
   2. Gemini 1 — decide which Cloud Monitoring metrics to fetch
@@ -14,6 +14,7 @@ conversation history.
   4. Gemini 2 — analyze metric results, produce root-cause candidates
   5. Gemini 3 — format Slack mrkdwn response
   6. Append model turn to Firestore session
+  7. Append Query Processor interaction events to BigQuery `incident_events`
 
 ## Vertex AI + Firestore pattern
 
@@ -74,6 +75,8 @@ uv run uvicorn app.main:app --reload --port 8081
 | `GCP_REGION` | yes | Vertex AI region |
 | `BIGQUERY_DATASET` | yes | `aegis_incidents` |
 | `BIGQUERY_INCIDENTS_TABLE` | yes | `incidents` |
+| `BIGQUERY_INCIDENT_EVENTS_TABLE` | yes | `incident_events` |
+| `BIGQUERY_INCIDENTS_CURRENT_VIEW` | yes | `incidents_current_v` |
 | `FIRESTORE_DATABASE` | yes | Firestore DB name |
 | `ALLOWED_CLIENT_PROJECT_IDS` | no | Comma-separated project IDs for Monitoring queries |
 | `VERTEX_MODEL` | no | Default: `gemini-2.5-flash` |

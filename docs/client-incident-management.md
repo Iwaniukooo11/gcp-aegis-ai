@@ -3,15 +3,15 @@
 This document is the public source of truth for how the mock client
 infrastructure creates incidents for Aegis AI.
 
-The client project is not meant to be a random chaos generator. It is a
-deterministic failure laboratory for proving the full Aegis path:
+The client project is not a random chaos generator. It is a deterministic
+failure lab for proving the full Aegis path:
 
 ```text
 GKE workload error log
 -> Cloud Logging sink
 -> Hub Pub/Sub
 -> Incident Analyzer
--> BigQuery + Firestore + Slack
+-> Firestore + Slack + BigQuery
 -> Slack follow-up through Query Processor and Cloud Monitoring
 ```
 
@@ -25,69 +25,66 @@ CHAOS_AUTO_MODE=false
 ALLOW_DESTRUCTIVE_CHAOS=false
 ```
 
-Do not enable automatic incidents during a professor demo. Constant random
-failures make the Slack thread noisy, pollute BigQuery, and make it harder to
-prove that one specific customer action produced one specific incident.
+Do not enable automatic incidents during the professor demo. Constant random
+failures make Slack noisy, pollute BigQuery, and make it harder to prove that
+one controlled business action produced one controlled incident.
 
-During the professor demo, keep Hub Cloud Run services warm with
-`cloud_run_min_instances=1`. This avoids Slack slash command and app mention
-cold-start delays. Set it back to `0` after the demo to save credits.
-
-The normal demo frequency is:
+Normal demo rhythm:
 
 ```text
-1. Trigger one incident.
-2. Wait for Slack, BigQuery, and Firestore to show it.
-3. Ask one or two Slack follow-up questions.
-4. Reset or let the failure window expire.
-5. Trigger an optional second incident only if there is time.
+1. Reset failure windows.
+2. Trigger one scenario.
+3. Wait for Slack, Firestore, and BigQuery evidence.
+4. Ask one or two Slack follow-up questions.
+5. Reset or let the failure window expire.
+6. Trigger the next scenario only if there is time.
 ```
 
-Use a unique `X-Correlation-ID` for every demo request.
+Use a unique `X-Correlation-ID` for every incident request and one shared
+`X-Demo-Run-ID` for the whole rehearsal or live demo. The correlation ID ties
+one user request to one incident. The demo run ID groups several scenarios in
+BigQuery reports.
 
 ## Incident Catalog
 
-| Scenario | Trigger | Expected result | Use in demo |
+| Scenario | Trigger | Expected incident | Demo value |
 | --- | --- | --- | --- |
-| Checkout pricing latency | `POST /admin/failures/pricing-latency?seconds=15`, then `GET /api/checkout` | `python-api` returns HTTP 504 and emits `PYTHON_DOWNSTREAM_TIMEOUT` with `upstream_service=java-api` | Primary demo |
-| Pricing unavailable | `POST /admin/failures/pricing-unavailable?seconds=60`, then `GET /api/checkout` | `python-api` returns HTTP 502 and emits `PYTHON_DOWNSTREAM_5XX`; `java-api` may also emit HTTP 503 | Optional dependency outage demo |
-| Python exception | `POST /chaos/exception?type=value_error` | `python-api` returns HTTP 500 | Fallback smoke test only |
-| Java exception | `POST /chaos/exception?type=null_pointer` | `java-api` returns HTTP 500 | Fallback smoke test only |
+| Checkout pricing latency | `POST /admin/failures/pricing-latency?seconds=15`, then `GET /api/checkout` | `python-api`, HTTP 504, `PYTHON_DOWNSTREAM_TIMEOUT`, `DownstreamTimeoutError`, `incident_scope=CUSTOMER_IMPACT` | Primary scenario. Shows customer checkout impact caused by slow pricing dependency. |
+| Pricing unavailable | `POST /admin/failures/pricing-unavailable?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 502, `PYTHON_DOWNSTREAM_5XX`, `DownstreamBadResponseError`, `incident_scope=CUSTOMER_IMPACT`; direct `java-api` HTTP 503 may also appear as `DEPENDENCY_SIGNAL` | Shows a hard dependency outage. |
+| Pricing contract regression | `POST /admin/failures/pricing-contract-regression?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 502, `PYTHON_DOWNSTREAM_CONTRACT_REGRESSION`, `DownstreamMalformedResponseError`, `incident_scope=CUSTOMER_IMPACT` | Shows a bad upstream deploy/schema change. |
+| Checkout calculation bug | `POST /admin/failures/checkout-calculation-bug?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 500, `PYTHON_CHECKOUT_CALCULATION_BUG`, `CheckoutCalculationError`, `incident_scope=CUSTOMER_IMPACT` | Shows an application logic failure inside the customer-facing service. |
 
-The primary scenario is the strongest one because it looks like a real
-customer-facing failure:
-
-```text
-customer checkout
--> python-api /api/checkout
--> java-api /api/pricing
--> pricing latency
--> checkout timeout
--> Aegis incident
-```
-
-The fallback `/chaos/*` scenarios are valid tests, but they are less impressive
-for the demo because the bot is correct to describe them as intentional chaos
-experiments.
+The old `/chaos/*` endpoints still exist for smoke testing, but they are not
+the presentation path. They look artificial and the bot is allowed to describe
+them as intentional chaos experiments.
 
 ## Control Endpoints
 
-`java-api` owns the realistic pricing dependency failures:
+`java-api` owns pricing dependency failures:
 
 ```text
 POST /admin/failures/pricing-latency?seconds=N
 POST /admin/failures/pricing-unavailable?seconds=N
+POST /admin/failures/pricing-contract-regression?seconds=N
 GET  /admin/failures
 POST /admin/failures/reset
 ```
 
-`GET /admin/failures` returns whether pricing latency or pricing unavailable is
-currently active and when each active window expires.
+`python-api` owns checkout application failures:
 
-`POST /admin/failures/reset` clears both active failure windows. Use it before
-and after rehearsals so a stale failure does not leak into the next run.
+```text
+POST /admin/failures/checkout-calculation-bug?seconds=N
+GET  /admin/failures
+POST /admin/failures/reset
+```
 
-The older compatibility endpoints still exist:
+Reset both services before and after each rehearsal:
+
+```bash
+./client-backend/scripts/demo-reset-failures.sh
+```
+
+Compatibility endpoints:
 
 ```text
 POST /chaos/slow?seconds=N
@@ -98,72 +95,80 @@ POST /chaos/exception?type=value_error
 POST /chaos/exception?type=runtime_error
 ```
 
-Prefer `/admin/failures/*` in the professor presentation because these endpoint
+Prefer `/admin/failures/*` in the professor presentation because those endpoint
 names describe business failures instead of implementation mechanics.
 
 ## Demo Scripts
 
-From the repository root, after port-forwarding `python-api` to `localhost:8000`
-and `java-api` to `localhost:8080`:
+After port-forwarding `python-api` to `localhost:8000` and `java-api` to
+`localhost:8080`, run from the repository root:
 
 ```bash
 ./client-backend/scripts/demo-reset-failures.sh
-./client-backend/scripts/demo-checkout-latency.sh
 ```
 
-Optional second scenario:
+Primary scenario:
 
 ```bash
-./client-backend/scripts/demo-pricing-unavailable.sh
-./client-backend/scripts/demo-reset-failures.sh
+DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+  ./client-backend/scripts/demo-checkout-latency.sh
+```
+
+Optional scenarios:
+
+```bash
+DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+  ./client-backend/scripts/demo-pricing-unavailable.sh
+
+DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+  ./client-backend/scripts/demo-pricing-contract-regression.sh
+
+DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+  ./client-backend/scripts/demo-checkout-calculation-bug.sh
 ```
 
 Useful overrides:
 
 ```bash
-FAILURE_SECONDS=20 CORRELATION_ID=professor-demo-001 \
+FAILURE_SECONDS=20 CORRELATION_ID=professor-demo-checkout-001 \
+  DEMO_RUN_ID=professor-demo-final \
   ./client-backend/scripts/demo-checkout-latency.sh
 
 JAVA_API_URL=http://localhost:8080 PYTHON_API_URL=http://localhost:8000 \
-  ./client-backend/scripts/demo-pricing-unavailable.sh
+  DEMO_RUN_ID=professor-demo-final \
+  ./client-backend/scripts/demo-pricing-contract-regression.sh
 ```
 
 ## Expected Aegis Behavior
 
-For the primary checkout latency incident, Aegis should:
+For every realistic scenario, Aegis should:
 
-- create one successful BigQuery incident row
-- create or update one Firestore session keyed by `incident_id`
+- create one Firestore `sessions/{incident_id}` document with incident context
+- append conversation turns to the same Firestore session when Slack users ask
+  follow-up questions
 - post one Slack alert to the configured incidents channel
-- preserve context for follow-up Slack questions
-- mention `python-api`, `/api/checkout`, and `java-api`
-- report real Cloud Monitoring CPU and memory facts when asked
+- write one final BigQuery incident snapshot row
+- append BigQuery `incident_events` lifecycle rows
+- show the incident in `/aegis-latest-incidents` when its scope is
+  `CUSTOMER_IMPACT` or `DEPENDENCY_SIGNAL`
+- include `correlation_id`, `demo_run_id`, `scenario`, `incident_scope`,
+  `path`, `status_code`, and `upstream_service` where applicable
+- use real Cloud Monitoring CPU/RAM/restart facts when asked
 - avoid claiming CPU or memory caused the issue when metrics are normal
-- avoid describing the primary scenario as chaos engineering
 
-`/aegis-latest-incidents` is intentionally professor-facing. It lists only
-customer-facing checkout incidents from `python-api`:
+The BigQuery incident row should include:
 
 ```text
-DownstreamTimeoutError
-DownstreamBadResponseError
-short_message starts with "Checkout failed"
-```
-
-Direct `java-api` rows from the optional pricing-unavailable scenario may still
-be persisted for audit/debugging, but they are hidden from the latest-incidents
-Slack command so the demo stays focused on customer impact.
-
-The BigQuery row should include:
-
-```text
-service_name=python-api
-severity=ERROR
-scenario=PYTHON_DOWNSTREAM_TIMEOUT
-error_type=DownstreamTimeoutError
-path=/api/checkout
-upstream_service=java-api
 terminal_status=SUCCESS
+severity=ERROR
+scenario=<scenario from the client log>
+incident_scope=CUSTOMER_IMPACT or DEPENDENCY_SIGNAL
+correlation_id=<request correlation id>
+demo_run_id=<demo run id>
+path=/api/checkout or /api/pricing
+slack_channel=<Slack channel id>
+slack_message_ts=<Slack message timestamp>
+first_alert_sent_at=<Slack handoff timestamp>
 ```
 
 The Firestore session should include:
@@ -175,6 +180,9 @@ namespace
 pod_name
 service_name
 scenario
+incident_scope
+correlation_id
+demo_run_id
 path
 upstream_service
 status_code
@@ -182,10 +190,23 @@ log_timestamp
 messages
 ```
 
+`/aegis-latest-incidents` is professor-facing but it is not a dirty hardcoded
+checkout filter. It reads the BigQuery current-incident view and shows
+successfully processed incidents with severity `ERROR` or higher and
+`incident_scope` in:
+
+```text
+CUSTOMER_IMPACT
+DEPENDENCY_SIGNAL
+```
+
+This means realistic customer incidents and direct dependency signals can be
+shown. Old startup logs, INFO lines, and fallback `/chaos/*` smoke tests do not
+belong in the professor-facing list.
+
 ## What Not To Run During The Demo
 
-Avoid these unless they are implemented, verified, and explicitly part of a
-later demo script:
+Avoid these unless they are explicitly part of a later verified script:
 
 - automatic chaos mode
 - repeated bursts
@@ -194,5 +215,5 @@ later demo script:
 - multiple simultaneous active failures
 - public LoadBalancer or Ingress for the mock client
 
-The point is to prove the Aegis architecture end-to-end, not to make the mock
+The point is to prove the Aegis architecture end to end, not to make the mock
 client unstable.
