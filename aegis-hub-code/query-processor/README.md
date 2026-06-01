@@ -56,11 +56,13 @@ incident time in UTC and Europe/Warsaw. Timestamp questions are answered without
 Gemini or Monitoring because `log_timestamp` is already in Firestore.
 
 For CPU, memory, and restart questions, deterministic metric facts are added to
-the Slack response before Gemini explanation text. Memory used in MiB is the
-primary memory display. Memory limit percent is suppressed when it contradicts
-nonzero used bytes, for example `0.0%` limit utilization with `55 MiB` used.
-Queries are scoped to the incident pod when `pod_name` exists in Firestore
-session context.
+the Slack response before Gemini explanation text. General questions also get
+deterministic facts when the metric planner fetched metrics, so Gemini does not
+format raw measurement values. Memory used in MiB is the primary memory display.
+If the planner asks for `memory_limit_utilization`, Query Processor also fetches
+`memory_utilization`; bare `0.0%` memory-limit readings are suppressed because
+they are misleading in GKE while used-byte samples exist. Queries are scoped to
+the incident pod when `pod_name` exists in Firestore session context.
 
 If Monitoring returns `403 Permission denied`, the bot reports that
 cross-project Monitoring access to the client project is unavailable and that

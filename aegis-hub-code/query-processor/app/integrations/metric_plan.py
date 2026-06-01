@@ -17,6 +17,8 @@ _QUESTION_METRIC_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 _LEGACY_CUMULATIVE_CPU = "kubernetes.io/container/cpu/core_usage_time"
+_CPU_FACT_PRIORITY = ("cpu_utilization", "cpu_request_utilization", "cpu_core_usage")
+_MEMORY_FACT_PRIORITY = ("memory_utilization", "memory_limit_utilization")
 
 
 def supplement_metric_plan_for_question(plan: dict, question: str, session: dict) -> dict:
@@ -51,6 +53,12 @@ def supplement_metric_plan_for_question(plan: dict, question: str, session: dict
                 continue
             metrics.append(spec)
             existing_types.add(type_id)
+
+    if "memory_limit_utilization" in existing_types and "memory_utilization" not in existing_types:
+        spec = _normalize_metric_item({"type": "memory_utilization"}, session, window)
+        if spec is not None:
+            metrics.append(spec)
+            existing_types.add("memory_utilization")
 
     return {
         "metrics": metrics,
@@ -322,6 +330,18 @@ def validate_metric_summary(summary: dict) -> dict:
         updated_limit.pop("display", None)
         summary = dict(summary)
         summary["memory_limit_utilization"] = updated_limit
+    elif (
+        isinstance(memory_limit, dict)
+        and memory_limit.get("status") == "ok"
+        and isinstance(limit_percent, (int, float))
+        and limit_percent <= 0.0
+    ):
+        updated_limit = dict(memory_limit)
+        updated_limit["status"] = "suppressed"
+        updated_limit["suppression_reason"] = "memory_limit_utilization was 0.0%"
+        updated_limit.pop("display", None)
+        summary = dict(summary)
+        summary["memory_limit_utilization"] = updated_limit
 
     return summary
 
@@ -354,39 +374,37 @@ def format_metric_facts_line(question: str, summary: dict) -> str | None:
 
     lines: list[str] = []
 
-    if "cpu" in q:
-        cpu = next(
-            (
-                summary.get(type_id, {})
-                for type_id in ("cpu_utilization", "cpu_request_utilization", "cpu_core_usage")
-                if summary.get(type_id, {}).get("status") == "ok"
-                and summary.get(type_id, {}).get("display")
-            ),
-            {},
-        )
+    wants_cpu = "cpu" in q
+    wants_memory = "mem" in q or "memory" in q
+    wants_restarts = "restart" in q
+    has_any_metric = any(isinstance(entry, dict) and entry.get("status") == "ok" for entry in summary.values())
+    default_facts = has_any_metric and not (wants_cpu or wants_memory or wants_restarts)
+
+    if wants_cpu or default_facts:
+        cpu = _first_ok_metric(summary, _CPU_FACT_PRIORITY)
         if cpu.get("display"):
             lines.append(f"CPU near incident time: *{cpu['display']}*")
-        else:
+        elif wants_cpu:
             lines.append("CPU near incident time: no Cloud Monitoring data in lookback window.")
 
-    if "mem" in q or "memory" in q:
-        mem = next(
-            (
-                summary.get(type_id, {})
-                for type_id in ("memory_utilization", "memory_limit_utilization")
-                if summary.get(type_id, {}).get("status") == "ok"
-                and summary.get(type_id, {}).get("display")
-            ),
-            {},
-        )
+    if wants_memory or default_facts:
+        mem = _first_ok_metric(summary, _MEMORY_FACT_PRIORITY)
         if mem.get("display"):
             lines.append(f"Memory near incident time: *{mem['display']}*")
-        else:
+        elif wants_memory:
             lines.append("Memory near incident time: no Cloud Monitoring data in lookback window.")
 
-    if "restart" in q:
+    if wants_restarts:
         restarts = summary.get("pod_restart_count", {})
         if restarts.get("status") == "ok" and restarts.get("display") is not None:
             lines.append(f"Restarts at incident time: *{restarts['display']}*")
 
     return "\n".join(lines) if lines else None
+
+
+def _first_ok_metric(summary: dict, type_ids: tuple[str, ...]) -> dict:
+    for type_id in type_ids:
+        entry = summary.get(type_id, {})
+        if entry.get("status") == "ok" and entry.get("display"):
+            return entry
+    return {}

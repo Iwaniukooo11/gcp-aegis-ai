@@ -542,8 +542,8 @@ When an incident is first processed and alerted, Incident Analyzer **must** crea
 - **MVP metrics:** CPU limit utilization, CPU request utilization, CPU core usage, memory used bytes, memory limit utilization, and pod restart count for GKE workloads matching `service_name`, `namespace`, `cluster_name`, and `pod_name` in session.
 - **Incident-time anchor:** Query Processor uses `sessions/{incident_id}.log_timestamp` when present, falling back to `created_at`. Monitoring windows are anchored to the actual client log time, not the time when a Slack user asks the question.
 - **Deterministic context:** Slack responses prepend incident context with UTC and Europe/Warsaw incident time. Direct timestamp/context questions are answered from Firestore without Gemini or Monitoring.
-- **Deterministic facts:** Slack responses prepend deterministic CPU/memory/restart facts computed from Cloud Monitoring before Gemini-written explanation text. Gemini must not invent metric values.
-- **Memory units:** memory used bytes/MiB is the primary memory fact. `memory_limit_utilization` percent is shown only when it is usable and does not contradict nonzero memory used bytes.
+- **Deterministic facts:** Slack responses prepend deterministic CPU/memory/restart facts computed from Cloud Monitoring before Gemini-written explanation text whenever metrics were fetched, including general questions where the metric planner chose resource checks. Gemini must not invent or format metric values.
+- **Memory units:** memory used bytes/MiB is the primary memory fact. If the planner requests `memory_limit_utilization`, Query Processor also fetches `memory_utilization`. Bare `0.0%` memory-limit readings are suppressed because they are misleading in GKE while used-byte samples exist.
 - **Monitoring unavailable:** if Monitoring returns `403`, the response must say cross-project Monitoring access is unavailable and client-agent Terraform/IAM must be restored.
 - **Data retention:** Use provider defaults; do not duplicate time series in Hub storage.
 

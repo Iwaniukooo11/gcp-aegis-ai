@@ -28,6 +28,7 @@ Detailed runbooks:
 - [BigQuery Analytics](bigquery-analytics.md)
 - [Live Demo Operations](live-demo-operations.md)
 - [Final Demo Hardening](final-demo-hardening-2026-05-31.md)
+- [End-to-End Validation - 2026-06-01](e2e-validation-2026-06-01.md)
 
 ## Final Polished Verification - 2026-06-01 00:31 Europe/Warsaw
 
