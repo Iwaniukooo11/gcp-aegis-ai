@@ -10,7 +10,8 @@ Validation run after turning the client infrastructure back on.
 - Namespace: `aegis-demo`
 - Demo run ID: `validation-e2e-20260601-111422`
 - Client image tag: `validation-20260601-111047`
-- Query Processor revision after hardening: `aegis-query-processor-00019-wlz`
+- Latest Query Processor revision after final presentation hardening:
+  `aegis-query-processor-00023-kws`
 
 ## Infrastructure State
 
@@ -279,7 +280,7 @@ Validation commands and results:
 Deployed revisions after validation:
 
 - Slack Gateway: `aegis-slack-gateway-00012-sbz`
-- Query Processor: `aegis-query-processor-00020-jhs`
+- Query Processor: `aegis-query-processor-00023-kws`
 
 Terraform now manages the Firestore TTL field for `slack_event_receipts.ttl`,
 and Hub infrastructure is back to a no-drift Terraform plan.
@@ -345,3 +346,46 @@ Verified for the rehearsal:
 
 The live demo should use a fresh `DEMO_RUN_ID` and follow
 [Live Demo Plan](live-demo-plan.md), not older rehearsal threads.
+
+## Presentation Deck And Final Bot Polish
+
+During the presentation overhaul, one additional controlled checkout-latency
+incident was run on 2026-06-01:
+
+- Demo run id: `presentation-validation-1780325602`
+- Incident: `INC-2026-366535`
+- Scenario: `PYTHON_DOWNSTREAM_TIMEOUT`
+- Slack alert timestamp: `1780325610.267929`
+- BigQuery status: `SUCCESS`
+- Alert latency: `4851 ms`
+- Processing latency: `1817 ms`
+
+Verified for this run:
+
+- `python-api` emitted one structured `ERROR` log with
+  `incident_candidate=true`, `path=/api/checkout`,
+  `upstream_service=java-api`, and the matching demo run id.
+- Firestore `sessions/INC-2026-366535` stored the incident context, timestamp,
+  pod, correlation id, and Slack conversation turns.
+- BigQuery `incidents_current_v` stored Slack channel, Slack message timestamp,
+  `first_alert_sent_at`, `processing_completed_at`, and latency fields.
+- BigQuery `incident_events` stored the full incident lifecycle plus query
+  events.
+- Slack showed the alert and incident follow-up answers with UTC and
+  Europe/Warsaw incident time, CPU near incident time, memory near incident
+  time, root-cause candidates, and next actions.
+- `incident_slo_report_v` for 2026-06-01 updated to `11/11` successful
+  incidents with `processing_success_rate = 1.0` and
+  `slack_alert_success_rate = 1.0`.
+
+Two Query Processor polish fixes were added after this rehearsal:
+
+- Polish off-topic prompts are now normalized correctly before classification,
+  so clearly unrelated questions return the deterministic incident-scope
+  boundary instead of a generic cause analysis. This was verified with a signed
+  Slack Events API request against the real Slack Gateway and the resulting
+  Slack thread reply.
+- If Gemini analysis or Slack formatting is temporarily unavailable after
+  metrics are already fetched, Query Processor now returns a deterministic
+  incident answer with context, metric facts, known-scenario root-cause
+  candidates, and next actions instead of surfacing a generic Slack error.

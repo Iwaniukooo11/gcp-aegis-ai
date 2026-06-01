@@ -187,9 +187,11 @@ $presentation-line-height: 1.25;
 }
 
 .arc,
+.scenario-grid,
 .service-cards,
 .storage-grid,
 .slo-grid,
+.deviation-grid,
 .team-grid,
 .closing-grid {
   display: grid;
@@ -203,9 +205,12 @@ $presentation-line-height: 1.25;
 
 .arc-step,
 .statement-card,
+.scenario-card,
+.boundary-card,
 .service-card,
 .storage-card,
 .slo-card,
+.deviation-card,
 .team-card,
 .closing-grid > div,
 .formula-card,
@@ -240,8 +245,11 @@ $presentation-line-height: 1.25;
 }
 
 .arc-step p,
+.scenario-card p,
+.boundary-card p,
 .service-card p,
 .storage-card p,
+.deviation-card p,
 .team-card p,
 .closing-grid p,
 .statement-card p {
@@ -293,6 +301,48 @@ $presentation-line-height: 1.25;
 
 .security-controls p {
   margin: 0;
+}
+
+.scenario-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.scenario-card {
+  min-height: 265px;
+  padding: 24px;
+}
+
+.scenario-card.primary {
+  border-top: 6px solid var(--aegis-teal);
+}
+
+.scenario-card:not(.primary) {
+  border-top: 6px solid var(--aegis-amber);
+}
+
+.scenario-card span,
+.deviation-card span {
+  color: var(--aegis-teal);
+  display: block;
+  font-size: 0.58em;
+  font-weight: 800;
+  margin-bottom: 14px;
+  text-transform: uppercase;
+}
+
+.scenario-card h3 {
+  font-size: 0.98em;
+  line-height: 1.1;
+}
+
+.scenario-card strong {
+  color: var(--aegis-ink);
+}
+
+.boundary-card {
+  border-top: 6px solid var(--aegis-blue);
+  margin-top: 20px;
+  padding: 22px 26px;
 }
 
 .big-thesis {
@@ -678,6 +728,32 @@ $presentation-line-height: 1.25;
   gap: 12px;
 }
 
+.deviation-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.deviation-card {
+  min-height: 255px;
+  padding: 24px;
+}
+
+.deviation-card:nth-child(1) {
+  border-top: 6px solid var(--aegis-teal);
+}
+
+.deviation-card:nth-child(2) {
+  border-top: 6px solid var(--aegis-blue);
+}
+
+.deviation-card:nth-child(3) {
+  border-top: 6px solid var(--aegis-amber);
+}
+
+.deviation-card h3 {
+  font-size: 0.92em;
+  line-height: 1.1;
+}
+
 .demo-timeline {
   display: grid;
   gap: 10px;
@@ -765,6 +841,8 @@ $presentation-line-height: 1.25;
   .service-cards,
   .storage-grid,
   .slo-grid,
+  .scenario-grid,
+  .deviation-grid,
   .team-grid,
   .closing-grid,
   .demo-timeline,

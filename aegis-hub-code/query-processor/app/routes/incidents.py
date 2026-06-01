@@ -58,6 +58,54 @@ def _metric_failure_reason(client_project_id: str, metric_results: dict, failed_
     return "No Cloud Monitoring metrics were requested for this question."
 
 
+def _fallback_root_cause_candidates(context: dict) -> list[str]:
+    scenario = context.get("scenario") or ""
+    upstream = context.get("upstream_service") or "upstream dependency"
+    service = context.get("service_name") or "service"
+    short_message = context.get("short_message") or "Incident context indicates the reported failure."
+    if scenario == "PYTHON_DOWNSTREAM_TIMEOUT":
+        return [
+            f"`{upstream}` latency or unavailability caused `{service}` to exceed its checkout timeout.",
+            f"The timeout configured in `{service}` for `{upstream}` may be too aggressive for current latency.",
+            f"Connectivity between `{service}` and `{upstream}` may be degraded.",
+        ]
+    if scenario in ("PYTHON_DOWNSTREAM_5XX", "JAVA_PRICING_5XX"):
+        return [
+            f"`{upstream if upstream != 'upstream dependency' else service}` returned HTTP 5xx errors.",
+            "Recent dependency rollout, configuration, or health changes may have introduced the failure.",
+        ]
+    if scenario == "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION":
+        return [
+            f"`{upstream}` returned a response that `{service}` could not parse or validate.",
+            "Recent schema or serialization changes are the most likely source.",
+        ]
+    if scenario == "PYTHON_CHECKOUT_CALCULATION_BUG":
+        return [
+            f"`{service}` checkout calculation or discount logic produced an invalid total.",
+            "Recent application logic or configuration changes are the most likely source.",
+        ]
+    return [short_message]
+
+
+def _format_analysis_fallback_answer(
+    context: dict,
+    metric_facts: str | None,
+    resource_interpretation: str | None,
+    *,
+    include_next_actions: bool,
+) -> str:
+    lines = [incident_context.format_context_block(context)]
+    if metric_facts:
+        lines.extend(["", metric_facts])
+    lines.extend(["", "*Root cause candidates:*"])
+    lines.extend(f"* {candidate}" for candidate in _fallback_root_cause_candidates(context))
+    if resource_interpretation:
+        lines.extend(["", resource_interpretation])
+    if include_next_actions:
+        lines.extend(["", incident_context.format_next_actions(context)])
+    return "\n".join(lines)
+
+
 def _finish_answer(
     incident_id: str,
     session: dict,
@@ -286,13 +334,27 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         )
     except Exception as exc:
         logger.error("Gemini analysis failed for %s: %s", incident_id, exc)
-        _append_query_event(
-            "USER_QUERY_FAILED",
+        slack_text = _format_analysis_fallback_answer(
+            context,
+            metric_facts,
+            resource_interpretation,
+            include_next_actions=intents["wants_fix"],
+        )
+        return _finish_answer(
             incident_id,
             session,
-            {"stage": "analysis", "error": type(exc).__name__},
+            slack_text,
+            start_ms,
+            metrics_fetched=metrics_fetched,
+            details={
+                "question_intent": intent,
+                "analysis_fallback": True,
+                "error": type(exc).__name__,
+                "failed_metrics": failed_metrics,
+                "metric_count": len(metric_plan_body.get("metrics", [])),
+            },
+            context=context,
         )
-        raise HTTPException(status_code=500, detail="gemini_analysis_failed") from exc
 
     try:
         slack_body = vertex.format_slack_response(
@@ -310,13 +372,27 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         slack_text = f"{incident_context.format_context_block(context)}\n\n{slack_body}"
     except Exception as exc:
         logger.error("Gemini Slack format failed for %s: %s", incident_id, exc)
-        _append_query_event(
-            "USER_QUERY_FAILED",
+        slack_text = _format_analysis_fallback_answer(
+            context,
+            metric_facts,
+            resource_interpretation,
+            include_next_actions=intents["wants_fix"],
+        )
+        return _finish_answer(
             incident_id,
             session,
-            {"stage": "slack_format", "error": type(exc).__name__},
+            slack_text,
+            start_ms,
+            metrics_fetched=metrics_fetched,
+            details={
+                "question_intent": intent,
+                "format_fallback": True,
+                "error": type(exc).__name__,
+                "failed_metrics": failed_metrics,
+                "metric_count": len(metric_plan_body.get("metrics", [])),
+            },
+            context=context,
         )
-        raise HTTPException(status_code=500, detail="gemini_format_failed") from exc
 
     return _finish_answer(
         incident_id,

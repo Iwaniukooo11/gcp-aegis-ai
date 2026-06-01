@@ -196,37 +196,102 @@ class QueryIncidentRouteTests(unittest.TestCase):
         received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
         self.assertEqual(received_events[-1]["question_intents"], ["time", "metrics", "fix"])
 
-    def test_clear_off_topic_question_returns_boundary_without_gemini(self) -> None:
+    def test_gemini_analysis_failure_returns_deterministic_fallback(self) -> None:
         event_details = []
 
         def capture_event(event_type, incident_id, session, details=None):
             event_details.append((event_type, details or {}))
 
+        timeout_session = {
+            **SESSION,
+            "scenario": "PYTHON_DOWNSTREAM_TIMEOUT",
+            "error_type": "DownstreamTimeoutError",
+            "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+            "upstream_service": "java-api",
+            "status_code": 504,
+        }
+
         with (
-            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "get_session", return_value=timeout_session),
             patch.object(incidents.firestore_sessions, "append_messages"),
             patch.object(incidents, "_append_query_event", side_effect=capture_event),
-            patch.object(incidents.vertex, "plan_metrics", side_effect=AssertionError("no Gemini")),
-            patch.object(incidents.monitoring, "execute_plan", side_effect=AssertionError("no Monitoring")),
+            patch.object(
+                incidents.vertex,
+                "plan_metrics",
+                return_value={
+                    "metrics": [{"type": "cpu_utilization"}, {"type": "memory_utilization"}],
+                    "window_minutes": 30,
+                    "rationale": "operator asked for resources",
+                },
+            ),
+            patch.object(
+                incidents.monitoring,
+                "execute_plan",
+                return_value={
+                    "kubernetes.io/container/cpu/limit_utilization": [
+                        {"points": [{"end_time": "2026-05-31T22:27:00Z", "value": 0.01}]}
+                    ],
+                    "kubernetes.io/container/memory/used_bytes": [
+                        {"points": [{"end_time": "2026-05-31T22:27:00Z", "value": 64 * 1024 * 1024}]}
+                    ],
+                },
+            ),
+            patch.object(incidents.vertex, "analyze_metrics", side_effect=RuntimeError("quota")),
+            patch.object(incidents.vertex, "format_slack_response", side_effect=AssertionError("not reached")),
         ):
             result = asyncio.run(
                 incidents.query_incident(
                     "INC-2026-569533",
-                    incidents.QueryRequest(
-                        text="Powiedz mi, jaka druzyna wygra nadchodzacy sezon ekstraklasy?"
-                    ),
+                    incidents.QueryRequest(text="what was resource usage and how do we fix this?"),
                 )
             )
 
-        self.assertFalse(result["metrics_fetched"])
-        self.assertIn("I can answer questions about this incident only", result["slack_text"])
-        self.assertIn("impact, root cause, metrics, timestamp, and next actions", result["slack_text"])
-        received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
+        self.assertTrue(result["metrics_fetched"])
+        self.assertIn("CPU near incident time", result["slack_text"])
+        self.assertIn("Memory near incident time", result["slack_text"])
+        self.assertIn("java-api", result["slack_text"])
+        self.assertIn("*Root cause candidates:*", result["slack_text"])
+        self.assertIn("*Next actions:*", result["slack_text"])
+        self.assertNotIn("Sorry, I could not analyze", result["slack_text"])
         answered_events = [details for event, details in event_details if event == "USER_QUERY_ANSWERED"]
-        self.assertEqual(received_events[-1]["question_intent"], "off_topic")
-        self.assertEqual(received_events[-1]["question_intents"], ["off_topic"])
-        self.assertEqual(answered_events[-1]["question_intent"], "off_topic")
-        self.assertEqual(answered_events[-1]["deterministic_intent"], "off_topic")
+        self.assertEqual(answered_events[-1]["analysis_fallback"], True)
+        self.assertEqual(answered_events[-1]["error"], "RuntimeError")
+
+    def test_clear_off_topic_question_returns_boundary_without_gemini(self) -> None:
+        prompts = [
+            "Powiedz mi, jaka druzyna wygra nadchodzacy sezon ekstraklasy?",
+            "Czy ten błąd spowodowały wielbłądy?",
+        ]
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                event_details = []
+
+                def capture_event(event_type, incident_id, session, details=None):
+                    event_details.append((event_type, details or {}))
+
+                with (
+                    patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+                    patch.object(incidents.firestore_sessions, "append_messages"),
+                    patch.object(incidents, "_append_query_event", side_effect=capture_event),
+                    patch.object(incidents.vertex, "plan_metrics", side_effect=AssertionError("no Gemini")),
+                    patch.object(incidents.monitoring, "execute_plan", side_effect=AssertionError("no Monitoring")),
+                ):
+                    result = asyncio.run(
+                        incidents.query_incident(
+                            "INC-2026-569533",
+                            incidents.QueryRequest(text=prompt),
+                        )
+                    )
+
+                self.assertFalse(result["metrics_fetched"])
+                self.assertIn("I can answer questions about this incident only", result["slack_text"])
+                self.assertIn("impact, root cause, metrics, timestamp, and next actions", result["slack_text"])
+                received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
+                answered_events = [details for event, details in event_details if event == "USER_QUERY_ANSWERED"]
+                self.assertEqual(received_events[-1]["question_intent"], "off_topic")
+                self.assertEqual(received_events[-1]["question_intents"], ["off_topic"])
+                self.assertEqual(answered_events[-1]["question_intent"], "off_topic")
+                self.assertEqual(answered_events[-1]["deterministic_intent"], "off_topic")
 
     def test_operational_but_vague_question_still_uses_incident_analysis(self) -> None:
         with (
