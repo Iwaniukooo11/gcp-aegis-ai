@@ -58,6 +58,18 @@ BigQuery verification:
 - `incident_demo_report_v` shows one row for each scenario
 - dead-letter pull subscription `aegis-dead-letter-pull` returned `[]`
 
+Post-buffer cleanup completed on 2026-06-01 10:05 Europe/Warsaw:
+
+- BigQuery streaming buffers were clear for both `incidents` and `incident_events`
+- `scripts/cleanup-demo-incidents.sh` was run with
+  `KEEP_DEMO_RUN_ID=final-polished-demo-20260601-002646`
+- old incident rows deleted: 18
+- old lifecycle/event rows deleted: 114
+- remaining `incidents` rows: 5
+- remaining `incident_events` rows: 32
+- SLO report now shows `total_incidents=5`, `processing_success_rate=1.0`,
+  and `slack_alert_success_rate=1.0`
+
 Slack verification:
 
 - `conversations.history` works with the installed Slack history scopes
