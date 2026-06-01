@@ -203,7 +203,7 @@ LIMIT @limit
     {
       "incident_id": "INC-2026-000041",
       "created_at": "2026-04-26T16:56:00Z",
-      "client_project_id": "mock-client-dev",
+      "client_project_id": "aegis-client-420",
       "service_name": "python-api",
       "severity": "ERROR",
       "scenario": "PYTHON_DOWNSTREAM_TIMEOUT",
@@ -338,7 +338,7 @@ sequenceDiagram
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "slack_text": "*Aegis* — java-api (mock-client-dev)\n\n**Status:** Memory still elevated...\n\n**Likely causes:**\n1. ...\n\n**Suggested checks:**\n- ...",
+  "slack_text": "*Incident:* `INC-2026-000041` | *Service:* `python-api` | *Scenario:* `PYTHON_DOWNSTREAM_TIMEOUT`\n\nCPU near incident time: *0.39% of container CPU limit*\nMemory near incident time: *55.8 MiB*\n\nAvailable resource metrics do not support CPU or memory exhaustion as the primary cause.\n\n*Next actions:*\n1. Check `java-api` logs around the incident time for slow pricing requests.",
   "timestamp": "2026-04-26T16:56:28Z",
   "session_updated": true,
   "metrics_fetched": true,
@@ -481,24 +481,24 @@ When an incident is first processed and alerted, Incident Analyzer **must** crea
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "client_project_id": "mock-client-dev",
-  "service_name": "java-api",
-  "cluster_name": "mock-gke-autopilot",
-  "namespace": "default",
+  "client_project_id": "aegis-client-420",
+  "service_name": "python-api",
+  "cluster_name": "mock-gke-standard",
+  "namespace": "aegis-demo",
   "severity": "ERROR",
-  "error_type": "OutOfMemoryError",
-  "scenario": "JAVA_OOM",
-  "short_message": "Java heap space",
-  "stack_trace_preview": "java.lang.OutOfMemoryError: Java heap space ...",
-  "upstream_service": "",
+  "error_type": "DownstreamTimeoutError",
+  "scenario": "PYTHON_DOWNSTREAM_TIMEOUT",
+  "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+  "stack_trace_preview": "DownstreamTimeoutError: java-api pricing request timed out ...",
+  "upstream_service": "java-api",
   "http_method": "GET",
-  "path": "/api/work",
-  "status_code": 500,
-  "ai_summary": "Java heap OOM in java-api pod",
+  "path": "/api/checkout",
+  "status_code": 504,
+  "ai_summary": "Customer checkout failed because the java-api pricing dependency did not respond before the configured timeout.",
   "messages": [
     {
       "role": "model",
-      "content": "Incident INC-2026-000041: java-api reported OutOfMemoryError. Initial AI summary: ..."
+      "content": "Incident INC-2026-000041: python-api reported DownstreamTimeoutError. Initial AI summary: ..."
     }
   ],
   "created_at": "2026-04-26T16:56:05Z",
