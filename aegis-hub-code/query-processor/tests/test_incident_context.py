@@ -3,6 +3,7 @@ import unittest
 from app.integrations.incident_context import (
     build_incident_context,
     classify_question_intent,
+    classify_question_intents,
     format_context_block,
     format_time_answer,
 )
@@ -56,6 +57,12 @@ class IncidentContextTests(unittest.TestCase):
         self.assertEqual(classify_question_intent("what exact time did it happen?"), "time")
         self.assertEqual(classify_question_intent("show cpu and memory"), "metrics")
         self.assertEqual(classify_question_intent("which pod was this?"), "context")
+
+    def test_question_intent_treats_absurd_polish_cause_as_off_topic(self) -> None:
+        question = "Czy ten błąd spowodowały wielbłądy?"
+
+        self.assertEqual(classify_question_intent(question), "off_topic")
+        self.assertEqual(classify_question_intents(question)["is_off_topic"], True)
 
 
 if __name__ == "__main__":

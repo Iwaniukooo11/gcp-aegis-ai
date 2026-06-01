@@ -9,6 +9,7 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 def _normalize_question_text(question: str) -> str:
     """Lowercase and strip accents so simple intent checks work for Polish text."""
+    question = question.translate(str.maketrans({"ł": "l", "Ł": "L"}))
     normalized = unicodedata.normalize("NFKD", question)
     return normalized.encode("ascii", "ignore").decode("ascii").lower()
 

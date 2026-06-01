@@ -76,7 +76,14 @@ Clearly unrelated prompts, such as sports predictions or joke causes, do not
 call Gemini or Monitoring. The bot replies with a short boundary message and
 asks the user to keep the thread focused on the incident. The classifier is
 intentionally conservative: vague operational questions still use the normal
-incident-analysis path.
+incident-analysis path. Polish text is normalized before classification so
+diacritics do not bypass the guardrail.
+
+If Gemini cannot complete the analysis or Slack-formatting step after metrics
+have already been fetched, Query Processor degrades to a deterministic answer
+instead of returning a generic error. The fallback includes incident context,
+metric facts, known-scenario root-cause candidates, and scenario-specific next
+actions when the user asked for remediation.
 
 If Monitoring returns `403 Permission denied`, the bot reports that
 cross-project Monitoring access to the client project is unavailable and that

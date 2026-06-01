@@ -18,7 +18,7 @@ format:
     center: false
     auto-stretch: false
     hash: true
-    footer: "Aegis AI | GCP Cloud Computing Semester Project"
+    footer: "Aegis AI | Google Cloud ChatOps / SRE Assistant"
 ---
 
 ## Aegis AI {.hero-slide .hide-title footer=false}
@@ -26,149 +26,119 @@ format:
 <div class="hero-lockup">
 <p class="eyebrow">Final implementation | Google Cloud Platform</p>
 <h1>Aegis AI</h1>
-<p class="hero-subtitle">A serverless, cross-project ChatOps/SRE bot that turns client-side error logs into actionable Slack incident context.</p>
-<div class="hero-pills"><span>Cloud Run</span><span>Pub/Sub</span><span>BigQuery</span><span>Firestore</span><span>Vertex AI Gemini</span></div>
+<p class="hero-subtitle">A serverless, cross-project ChatOps/SRE assistant that turns client-side error logs into Slack incidents, metric-backed answers, and BigQuery evidence.</p>
+<div class="hero-pills"><span>Cloud Run</span><span>Pub/Sub</span><span>Firestore</span><span>BigQuery</span><span>Cloud Monitoring</span><span>Vertex AI Gemini</span></div>
 </div>
 
 ::: {.notes}
-Open with the problem: incidents in one project should not take down the tool that helps diagnose them. Aegis AI separates the monitoring assistant from the failing client environment and uses managed GCP services to keep the prototype practical for a semester project.
+Open with the value: we built an incident assistant that lives outside the failing client environment. It proves cross-project observability, event-driven processing, ChatOps, analytics, and controlled cloud operations.
 :::
 
-## What We Are Presenting
+## What We Will Prove
 
 :::: {.arc}
 ::: {.arc-step}
 [1]{.arc-num}
 
-<h3>Problem</h3>
+<h3>Signal</h3>
 
-How to observe and explain failures from a separate GCP project.
+A realistic checkout failure is emitted by the client workload as structured logs.
 :::
 
 ::: {.arc-step}
 [2]{.arc-num}
 
-<h3>Architecture</h3>
+<h3>Pipeline</h3>
 
-Hub project, client project, event pipeline, and Slack operator loop.
+Cloud Logging, Pub/Sub, Cloud Run, Firestore, and BigQuery preserve the incident path.
 :::
 
 ::: {.arc-step}
 [3]{.arc-num}
 
-<h3>Reliability</h3>
+<h3>ChatOps</h3>
 
-At-least-once processing, deduplication, storage, SLOs, and security.
+Slack receives the alert and lets an engineer ask incident-specific follow-ups.
 :::
 
 ::: {.arc-step}
 [4]{.arc-num}
 
-<h3>Demo Plan</h3>
+<h3>Evidence</h3>
 
-Trigger a checkout failure, receive an alert, and ask the bot about the incident.
+The demo ends with lifecycle rows, SLO views, metrics, and a reproducible runbook.
 :::
 ::::
 
 ::: {.notes}
-Suggested timing: this is a 10 to 12 minute presentation. Spend roughly 2 minutes on motivation, 5 minutes on architecture, 3 minutes on reliability/security, and 2 minutes on demo and team plan.
+This is not a marketing deck. The presentation should quickly explain the architecture, then prove it with a live incident and auditable evidence.
 :::
 
-## The Problem We Want to Solve
+## The Problem
 
 :::: {.columns .vcenter}
 ::: {.column width="45%"}
 ::: {.statement-card .accent-red}
 [Operational pain]{.label}
 
-<h3>Errors appear before context does.</h3>
+<h3>Failures arrive faster than context.</h3>
 
-Logs, metrics, deployment state, and alerts often live in different places. During a failure, engineers need a fast path from signal to explanation.
+During an incident, engineers need logs, metrics, service context, recent failures, and a shared communication channel.
 :::
 :::
 
 ::: {.column width="55%"}
 <div class="proof-list">
-  <div><strong>Cross-project monitoring</strong><span>Client failures flow into an independent Hub.</span></div>
-  <div><strong>ChatOps interface</strong><span>Slack becomes the operator console for status and incident context.</span></div>
-  <div><strong>AI-assisted triage</strong><span>Gemini can summarize likely cause and suggested next steps.</span></div>
-  <div><strong>Cloud-native constraints</strong><span>Serverless, IAM, Terraform, cost control, and measurable reliability.</span></div>
+  <div><strong>Cross-project visibility</strong><span>The assistant monitors a separate client GCP project without running inside it.</span></div>
+  <div><strong>Fast human workflow</strong><span>Slack becomes the operator surface for alerts and follow-up questions.</span></div>
+  <div><strong>Grounded AI</strong><span>Gemini explains incidents only after deterministic context and metrics are available.</span></div>
+  <div><strong>Cloud engineering proof</strong><span>Terraform, IAM, retries, DLQ, SLO views, cost controls, and runbooks are part of the system.</span></div>
 </div>
 :::
 ::::
 
 ::: {.notes}
-Frame this as a realistic cloud computing project, not a toy chatbot. The project combines event-driven architecture, observability, storage design, secure cross-project access, and a user-facing workflow.
+Frame it as an SRE workflow, not a generic chatbot. The interesting part is how cloud services and boundaries are used to make the assistant trustworthy.
 :::
 
-## One-Sentence System
+## Product Story
 
 ::: {.big-thesis}
-When a monitored client service fails, Aegis AI receives the filtered error event, stores a sanitized incident record, alerts Slack, and lets engineers ask follow-up questions with short-term context.
+When a checkout request fails in the Client project, Aegis AI receives the filtered error event in the Hub project, creates an incident, alerts Slack, and answers follow-up questions with stored context and Cloud Monitoring metrics.
 :::
 
 :::: {.flowline}
 ::: {.flow-node .source}
 <span>Client GKE</span>
-**Error log**
+**Checkout failure**
 :::
 
 ::: {.flow-node}
 <span>Cloud Logging</span>
-**Sink filter**
+**Filtered log sink**
 :::
 
 ::: {.flow-node}
-<span>Pub/Sub</span>
+<span>Hub Pub/Sub</span>
 **Buffered event**
 :::
 
 ::: {.flow-node}
 <span>Cloud Run</span>
-**Analyze**
+**Analyze + persist**
 :::
 
 ::: {.flow-node .sink}
-<span>Slack + BigQuery</span>
+<span>Slack + BQ</span>
 **Alert + audit**
 :::
 ::::
 
 ::: {.notes}
-The main design idea is independence. The monitored client can fail aggressively during the demo, while the Hub remains the reliable control plane for alerting and diagnostics.
+Use one concrete path throughout the talk: python-api checkout calls java-api pricing; pricing slows down or returns 503; Aegis detects and explains the impact.
 :::
 
-## Goals and Boundaries
-
-:::: {.columns}
-::: {.column width="50%"}
-<h3 class="subhead">Goals</h3>
-
-- Receive and analyze error events from a separate client project.
-- Demonstrate secure cross-project observability with IAM.
-- Use managed GCP services: Cloud Run, Pub/Sub, BigQuery, Firestore, Vertex AI, Logging, and Monitoring.
-- Provide Slack interaction with short-term session memory.
-- Define measurable SLI/SLO/SLA targets.
-- Manage infrastructure with Terraform.
-:::
-
-::: {.column width="50%"}
-<h3 class="subhead muted">Non-goals</h3>
-
-- Commercial SaaS or multi-cloud platform.
-- Five-nines availability.
-- Full raw-log retention.
-- Highly available mock client GKE environment.
-- Full incident remediation automation.
-- Unlimited AI calls or uncontrolled cloud spend.
-:::
-::::
-
-::: {.notes}
-Make the scope explicit. This helps defend the architecture: the Hub is the service under reliability measurement, while the client project is intentionally allowed to fail.
-:::
-
-## Architecture: Two Trust Domains
+## Current Architecture
 
 :::: {.architecture-map}
 ::: {.domain .hub-domain}
@@ -187,21 +157,21 @@ Incident Analyzer
 Query Processor
 :::
 ::: {.service-chip}
-BigQuery incidents
-:::
-::: {.service-chip}
 Firestore sessions
 :::
 ::: {.service-chip}
-Secret Manager
+BigQuery views
+:::
+::: {.service-chip}
+Vertex AI Gemini
 :::
 ::::
 :::
 
 ::: {.trust-bridge}
-**Filtered error logs**
+**Structured incident logs**
 
-<span>Pub/Sub topic + least-privilege IAM</span>
+<span>Pub/Sub + least-privilege IAM</span>
 :::
 
 ::: {.domain .client-domain}
@@ -214,10 +184,10 @@ Client Project
 GKE Standard
 :::
 ::: {.service-chip}
-Mock microservices
+python-api checkout
 :::
 ::: {.service-chip}
-Controlled failure endpoints
+java-api pricing
 :::
 ::: {.service-chip}
 Cloud Logging sink
@@ -226,16 +196,44 @@ Cloud Logging sink
 Cloud Monitoring
 :::
 ::: {.service-chip}
-Read-only IAM grants
+Manual failure controls
 :::
 ::::
 :::
 ::::
 
-<p class="caption">The Hub owns bot logic, storage, AI enrichment, and Slack integration. The Client owns the workload that generates failures.</p>
+<p class="caption">The Hub is the reliable control plane. The Client is the monitored environment that can fail during the demo.</p>
 
 ::: {.notes}
-Emphasize why the deployment model matters: the bot survives client failure, demonstrates cross-project IAM, and keeps monitoring logic isolated from the monitored environment.
+Mention the accepted implementation adjustments: Query Processor replaces the old Metrics Service name, Slack Gateway is intentionally thin, and the client uses GKE Standard for predictable low-cost operation.
+:::
+
+## Incident Scenarios
+
+:::: {.scenario-grid}
+::: {.scenario-card .primary}
+<span>Primary live path</span>
+<h3>Checkout pricing latency</h3>
+<p><code>java-api</code> pricing sleeps long enough for <code>python-api</code> checkout to time out.</p>
+<strong>Expected incident</strong>
+<p><code>PYTHON_DOWNSTREAM_TIMEOUT</code>, HTTP 504, customer impact.</p>
+:::
+
+::: {.scenario-card}
+<span>Second live path</span>
+<h3>Pricing unavailable</h3>
+<p><code>java-api</code> returns HTTP 503 while checkout is running.</p>
+<strong>Expected incidents</strong>
+<p><code>JAVA_PRICING_5XX</code> dependency signal and <code>PYTHON_DOWNSTREAM_5XX</code> customer impact.</p>
+:::
+::::
+
+::: {.note-card .compact-callout}
+Failures are manually triggered through `/admin/failures/*`. Automatic random chaos is disabled for a clean live demo.
+:::
+
+::: {.notes}
+This slide explains why the failures look realistic. The presentation path follows checkout/pricing business behavior instead of generic exception-only chaos.
 :::
 
 ## Incident Pipeline
@@ -246,7 +244,7 @@ Emphasize why the deployment model matters: the bot survives client failure, dem
 
 <h3>Filter</h3>
 
-Cloud Logging exports only `severity >= ERROR` Kubernetes container logs.
+Client Cloud Logging exports structured Kubernetes error logs where `incident_candidate=true`.
 :::
 
 ::: {.stage}
@@ -254,72 +252,43 @@ Cloud Logging exports only `severity >= ERROR` Kubernetes container logs.
 
 <h3>Buffer</h3>
 
-Pub/Sub decouples client log export from Hub analysis and absorbs bursts.
+Pub/Sub decouples client log export from Hub processing and retries delivery.
 :::
 
 ::: {.stage}
 [3]{.stage-num}
 
-<h3>Normalize</h3>
+<h3>Analyze</h3>
 
-Incident Analyzer converts LogEntry payloads into the internal incident schema.
+Incident Analyzer normalizes the LogEntry, creates context, calls Gemini, and seeds Firestore.
 :::
 
 ::: {.stage}
 [4]{.stage-num}
 
-<h3>Persist</h3>
+<h3>Alert</h3>
 
-BigQuery stores sanitized summaries for reporting and SLO analysis.
+Analyzer sends a Slack payload to Slack Gateway, which owns Slack token usage.
 :::
 
 ::: {.stage}
 [5]{.stage-num}
 
-<h3>Notify</h3>
+<h3>Report</h3>
 
-Slack receives a human-readable alert, optionally enriched by Gemini.
+BigQuery stores a final snapshot plus append-only lifecycle and query events.
 :::
 ::::
 
 ::: {.note-card .compact-callout}
-**Delivery assumption:** Pub/Sub is at-least-once, so the analyzer uses an idempotency key before posting alerts.
+Correctness rule: Pub/Sub is at-least-once, so the application uses idempotency receipts before treating an incident as complete.
 :::
 
 ::: {.notes}
-Explain that Pub/Sub acknowledgment alone is not enough. Success is determined by application terminal state after persistence and alert handling.
+Explain why the order matters: Firestore session exists before user follow-up, Slack fields are captured, and BigQuery views reconstruct lifecycle without mutating streaming rows.
 :::
 
-## Operator Experience in Slack
-
-:::: {.columns .vcenter}
-::: {.column width="44%"}
-<div class="command-card">
-  <p class="label">Latest incidents</p>
-  <code>/aegis-latest-incidents 5</code>
-  <p class="label second">Incident follow-up</p>
-  <code>@Aegis AI INC-2026-000041 what happened?</code>
-  <code>@Aegis AI INC-2026-000041 were CPU or memory high?</code>
-</div>
-:::
-
-::: {.column width="56%"}
-<div class="slack-mock">
-  <div class="slack-header">Aegis AI incident <strong>INC-2026-000041</strong></div>
-  <div class="slack-row"><span>Service</span><strong>python-api checkout</strong></div>
-  <div class="slack-row"><span>Cause signal</span><strong class="status degraded">java-api pricing timeout</strong></div>
-  <div class="slack-row"><span>CPU / Memory</span><strong>normal near incident time</strong></div>
-  <div class="slack-row"><span>Request</span><strong>GET /api/checkout -> 504</strong></div>
-  <div class="slack-footer">Suggested action: inspect pricing dependency latency and recent Java service changes.</div>
-</div>
-:::
-::::
-
-::: {.notes}
-The Slack Gateway must acknowledge requests within 3 seconds. Longer work can continue asynchronously, using response_url or Slack message APIs for the final reply.
-:::
-
-## Hub Microservices
+## Hub Service Boundaries
 
 :::: {.service-cards}
 ::: {.service-card}
@@ -327,7 +296,7 @@ The Slack Gateway must acknowledge requests within 3 seconds. Longer work can co
 
 <h3>Slack Gateway</h3>
 
-Validates Slack signatures, handles `/aegis-latest-incidents` and app mentions, acknowledges quickly, and posts replies.
+Verifies Slack signatures, acknowledges quickly, posts alerts/replies, and stores short-lived Slack event receipts for retry idempotency.
 :::
 
 ::: {.service-card}
@@ -335,7 +304,7 @@ Validates Slack signatures, handles `/aegis-latest-incidents` and app mentions, 
 
 <h3>Incident Analyzer</h3>
 
-Receives Pub/Sub push events, decodes LogEntry payloads, deduplicates incidents, stores summaries, and sends alerts.
+Receives Pub/Sub push events, normalizes incidents, writes Firestore and BigQuery, calls Gemini for alert summaries, and hands alerts to Gateway.
 :::
 
 ::: {.service-card}
@@ -343,287 +312,340 @@ Receives Pub/Sub push events, decodes LogEntry payloads, deduplicates incidents,
 
 <h3>Query Processor</h3>
 
-Loads Firestore incident context, reads BigQuery latest incidents, queries Cloud Monitoring metrics, and asks Gemini for grounded explanations.
+Handles `/aegis-latest-incidents` and app mentions. Reads Firestore, BigQuery, Cloud Monitoring, and Gemini-backed analysis.
 :::
 ::::
 
-<p class="caption">Separation keeps Slack request latency, incident processing retries, and metric dependencies from blocking each other.</p>
+<p class="caption">The split keeps Slack latency, Pub/Sub retries, metric reads, and AI calls from blocking one another.</p>
 
 ::: {.notes}
-This slide defends the microservice split. Each service has a different latency profile and failure mode, so keeping them separate makes the prototype easier to reason about.
+Call out least privilege: Gateway does not read incident sessions, BigQuery, Monitoring, or Vertex. Query Processor owns the data-plane reads for user questions.
 :::
 
-## APIs and Data Contracts
+## Slack Operator Experience
 
-| Surface | Shape | Responsibility |
-|---|---|---|
-| Slack user API | HTTPS Request URL | Slash commands, app mentions, fast acknowledgments |
-| Gateway -> Query Processor | `POST /v1/incidents/{id}/query` | Incident follow-up answer |
-| Gateway -> Query Processor | `GET /v1/incidents/latest` | Recent incident lookup |
-| Client -> Hub ingestion | Cloud Logging sink -> Pub/Sub push | Asynchronous incident events |
-
-::: {.formula-card}
-<span>Recommended idempotency key</span>
-<code>hash(client_project_id + source_log_insert_id + timestamp + pod_name)</code>
+:::: {.columns .vcenter}
+::: {.column width="43%"}
+<div class="command-card">
+  <p class="label">Recent incidents</p>
+  <code>/aegis-latest-incidents 5</code>
+  <p class="label second">Incident follow-up</p>
+  <code>&#64;Aegis AI INC-2026-000041 what happened?</code>
+  <code>&#64;Aegis AI INC-2026-000041 what was resource usage and how do we fix this?</code>
+</div>
 :::
 
-::: {.notes}
-The API design is hybrid: Slack for humans, REST for synchronous internal calls, and Pub/Sub for event ingestion. The normalized incident schema is the contract that keeps storage, alerting, and reporting aligned.
-:::
-
-## Storage Design
-
-:::: {.storage-grid}
-::: {.storage-card}
-<h3>BigQuery</h3>
-
-Structured incident summaries, partitioned by `created_at` and clustered by project, service, and severity.
-
-[Retention: 1 year]{.retention}
-:::
-
-::: {.storage-card}
-<h3>Firestore</h3>
-
-Slack session context and operational deduplication documents with TTL cleanup.
-
-[Retention: about 24 hours for sessions]{.retention}
-:::
-
-::: {.storage-card}
-<h3>Pub/Sub + DLQ</h3>
-
-Short-lived buffering, retries, and dead-letter handling for malformed or repeatedly failing events.
-
-[Retention: days, not archival]{.retention}
-:::
-
-::: {.storage-card}
-<h3>Secret Manager</h3>
-
-Slack bot token and signing secret stay out of committed Terraform variables and source code.
-
-[Retention: until rotated]{.retention}
+::: {.column width="57%"}
+<div class="slack-mock">
+  <div class="slack-header">Aegis AI incident <strong>INC-2026-789930</strong></div>
+  <div class="slack-row"><span>Service</span><strong>python-api checkout</strong></div>
+  <div class="slack-row"><span>Scenario</span><strong class="status degraded">pricing dependency timeout</strong></div>
+  <div class="slack-row"><span>CPU / Memory</span><strong>0.36% CPU, 55.8 MiB</strong></div>
+  <div class="slack-row"><span>Request</span><strong>GET /api/checkout -> 504</strong></div>
+  <div class="slack-footer">Next action: inspect java-api pricing latency, pod health, service connectivity, and recent changes.</div>
+</div>
 :::
 ::::
 
 ::: {.notes}
-The storage story is intentionally split: BigQuery is analytical, Firestore is operational and low latency, Pub/Sub is transport, and Secret Manager handles sensitive configuration.
+Use actual validation-style values here. The bot reports deterministic metrics before explanation text so the model does not invent resource usage.
 :::
 
-## Reliability Targets
-
-:::: {.slo-grid}
-::: {.slo-card}
-**99.5%**
-
-Hub request 2xx availability
-:::
-
-::: {.slo-card}
-**99.0%**
-
-Slack acknowledgments within 3 seconds
-:::
-
-::: {.slo-card}
-**99.0%**
-
-Eligible incidents persisted within 60 seconds
-:::
-
-::: {.slo-card}
-**95.0%**
-
-First Slack alert within 120 seconds
-:::
-
-::: {.slo-card}
-**95.0%**
-
-App-mention follow-up reply within 15 seconds
-:::
-
-::: {.slo-card}
-**99.5%**
-
-At most one alert per idempotency key in 24 hours
-:::
-::::
-
-<p class="caption">The SLO scope is the Aegis Hub. The chaos-enabled Client Project is excluded.</p>
-
-::: {.notes}
-Point out that these SLOs are measurable with Cloud Run metrics, structured logs, and incident timestamps. Supporting targets include AI enrichment coverage, DLQ rate, and Query Processor success rate.
-:::
-
-## Reliability Mechanisms
+## Guarded AI Behavior
 
 :::: {.columns}
 ::: {.column width="48%"}
-<h3 class="subhead">Managed resilience</h3>
+<h3 class="subhead">Deterministic first</h3>
 
-- Cloud Run autoscaling for all Hub services.
-- Pub/Sub buffering and retry policy.
-- Dead-letter topic after repeated processing failures.
-- Stateless service containers.
-- BigQuery durable incident records.
+- Incident id, service, pod, namespace, request, status, and correlation id come from Firestore.
+- CPU, memory, and restart facts come from Cloud Monitoring near the incident timestamp.
+- Known scenarios append deterministic next actions.
 :::
 
 ::: {.column width="52%"}
-<h3 class="subhead">Application controls</h3>
+<h3 class="subhead">Gemini where useful</h3>
 
-- Idempotency key before Slack alerting.
-- Structured terminal status fields.
-- Firestore session TTL and explicit terminal states.
-- Optional `min_instance_count = 1` for Hub Cloud Run services during the demo.
-- Budget alerts to avoid uncontrolled spending.
+- Gemini chooses allowlisted metrics and explains likely root cause.
+- Normal CPU/RAM removes unsupported resource-pressure hypotheses.
+- Clear off-topic prompts get a scope reminder, not an unrelated answer.
+:::
+::::
+
+::: {.boundary-card}
+<strong>Example boundary:</strong> "I can answer questions about this incident only: impact, root cause, metrics, timestamp, and next actions."
+:::
+
+::: {.notes}
+This is a good place to discuss the camel and football questions: the final implementation keeps those prompts inside incident boundaries and avoids irrelevant answers.
+:::
+
+## Storage And Reporting
+
+:::: {.storage-grid}
+::: {.storage-card}
+<h3>Firestore</h3>
+
+One `sessions/{incident_id}` document stores incident context, short-term conversation history, and a TTL.
+
+[Operational state]{.retention}
+:::
+
+::: {.storage-card}
+<h3>BigQuery</h3>
+
+`incidents` stores one final snapshot row. `incident_events` stores lifecycle and query events.
+
+[Analytical audit trail]{.retention}
+:::
+
+::: {.storage-card}
+<h3>Views</h3>
+
+`incidents_current_v`, `incident_demo_report_v`, and `incident_slo_report_v` turn raw rows into evidence.
+
+[Current state + SLOs]{.retention}
+:::
+
+::: {.storage-card}
+<h3>Why append-only?</h3>
+
+BigQuery streaming rows cannot always be updated immediately, so lifecycle events are safer than row mutations.
+
+[Robust under streaming inserts]{.retention}
 :::
 ::::
 
 ::: {.notes}
-This slide connects GCP managed behavior with application-level responsibility. Managed services help, but correctness still requires deduplication and explicit terminal states.
+Avoid saying BigQuery is the live conversation store. Firestore is the live session store; BigQuery is the audit and reporting layer.
 :::
 
-## Security and Privacy
+## Reliability And SLO Evidence
+
+:::: {.slo-grid}
+::: {.slo-card}
+**100%**
+
+Processing success in the latest validated day
+:::
+
+::: {.slo-card}
+**100%**
+
+Slack alert success in the latest validated day
+:::
+
+::: {.slo-card}
+**9.648s**
+
+p95 first-alert latency in the latest validated day
+:::
+
+::: {.slo-card}
+**2.661s**
+
+p95 processing latency in the latest validated day
+:::
+
+::: {.slo-card}
+**0**
+
+Dead-letter messages after validation
+:::
+
+::: {.slo-card}
+**1**
+
+Alert per completed idempotency key
+:::
+::::
+
+<p class="caption">Validated on 2026-06-01 through BigQuery reporting views, Pub/Sub DLQ checks, Slack threads, Firestore sessions, and Cloud Monitoring metrics.</p>
+
+::: {.notes}
+This slide uses measured evidence instead of aspirational numbers. The exact values come from incident_slo_report_v and the final rehearsal documentation.
+:::
+
+## Security And Least Privilege
 
 :::: {.security-layout}
 ::: {.security-main}
-<h3>Least privilege between projects</h3>
+<h3>Two trust domains</h3>
 
-The Query Processor service account gets read-only access to client metrics. The client log sink gets publisher access only to the Hub ingestion topic.
+The Hub runs the assistant and stores incident evidence. The Client runs the workload and grants only the specific cross-project access needed for logs and metrics.
 :::
 
 :::: {.security-controls}
 ::: {.security-control}
-**Slack requests**
+**Slack ingress**
 
-Validated with signing secret and Slack signature headers.
+Slack Gateway validates request signatures and is the only public Cloud Run service.
+:::
+
+::: {.security-control}
+**Internal services**
+
+Incident Analyzer and Query Processor require authenticated Cloud Run invocation.
+:::
+
+::: {.security-control}
+**Metrics access**
+
+Query Processor has read-only Monitoring access to the allowed client project.
 :::
 
 ::: {.security-control}
 **Secrets**
 
-Stored in Secret Manager, not committed in Terraform variables.
-:::
-
-::: {.security-control}
-**Incident data**
-
-Sanitized summaries and shortened stack previews, not full raw logs.
-:::
-
-::: {.security-control}
-**Public surface**
-
-Only Slack Gateway is public; internal services require authenticated invocation.
+Slack token and signing secret are stored in Secret Manager, not Terraform variables.
 :::
 ::::
 ::::
 
 ::: {.notes}
-Security is central to the cloud architecture grade: cross-project IAM is explicit, secrets are managed, and the system avoids storing sensitive raw logs indefinitely.
+Security is not only about secrets; the architecture demonstrates explicit project boundaries and service-account-level responsibilities.
 :::
 
-## Cost-Aware Scaling Path
+## Cost And Operations
 
-| Scaling dimension | Prototype assumption | Large-scale direction |
-|---|---|---|
-| Client projects | 1 mock client | Multiple client projects with project labels and IAM bindings |
-| Incident volume | Dozens or hundreds of test events | Pub/Sub bursts plus horizontally scaled analyzers |
-| Storage volume | Small BigQuery table | Partitioned and clustered analytical tables |
-| Slack usage | One workspace or channel | Tenant mapping and per-workspace secrets |
-| AI cost | Few Gemini calls | Sampling, deduplication, prompt compression, severity gating |
+:::: {.columns}
+::: {.column width="49%"}
+<h3 class="subhead">Live demo mode</h3>
+
+- Hub Cloud Run `minScale=1` for responsive Slack commands.
+- Client GKE Standard runs one spot `e2-medium` node.
+- Failure windows are short and reset after each scenario.
+:::
+
+::: {.column width="51%"}
+<h3 class="subhead">Cost-saving mode</h3>
+
+- Set Hub min instances back to `0`.
+- Destroy the client Terraform stack when not rehearsing.
+- Keep Slack secrets and Hub storage managed by Terraform/Secret Manager.
+:::
+::::
 
 ::: {.note-card .compact-callout}
-**Budget stance:** Hub services can scale to zero during development; the client cluster can be destroyed when not testing.
+The project has an explicit start/stop runbook, so the live demo is reliable without leaving the expensive client environment running all the time.
 :::
 
 ::: {.notes}
-The point is not to overbuild. The architecture uses scalable primitives, but the semester implementation stays within a limited university budget.
+This is a practical cloud computing point: the system is designed to be turned on for validation and turned off safely afterwards.
 :::
 
-## Live Demo Scenario
+## Plan Alignment
+
+:::: {.deviation-grid}
+::: {.deviation-card}
+<span>Original name</span>
+<h3>Metrics Service</h3>
+<p>Implemented as <strong>Query Processor</strong>, which owns incident Q&A, latest incidents, metrics, and Gemini-backed explanations.</p>
+:::
+
+::: {.deviation-card}
+<span>Gateway scope</span>
+<h3>Thin Slack relay</h3>
+<p>Gateway handles Slack ingress/egress and event receipts; it does not read incident sessions, BigQuery, Monitoring, or Vertex.</p>
+:::
+
+::: {.deviation-card}
+<span>Client setup</span>
+<h3>GKE Standard</h3>
+<p>One-node GKE Standard was cheaper and more predictable than Autopilot for a controlled course-scale demo.</p>
+:::
+
+::: {.deviation-card}
+<span>Failure model</span>
+<h3>Business scenarios</h3>
+<p>Manual checkout/pricing failures replaced random chaos as the primary presentation path.</p>
+:::
+::::
+
+::: {.notes}
+These are not excuses; they are engineering adjustments. The core plan still holds: serverless Hub, monitored client, Slack workflow, Firestore memory, BigQuery evidence, and GCP-native observability.
+:::
+
+## Live Demo Flow
 
 <div class="demo-timeline">
-  <div><span>1</span><p>Deploy Hub services and the mock Client Project.</p></div>
-  <div><span>2</span><p>Enable a controlled pricing latency window in java-api.</p></div>
-  <div><span>3</span><p>Call python-api checkout and receive HTTP 504.</p></div>
-  <div><span>4</span><p>Incident Analyzer normalizes and deduplicates the event.</p></div>
-  <div><span>5</span><p>Firestore and BigQuery store incident context and lifecycle events.</p></div>
-  <div><span>6</span><p>Slack receives a realistic checkout failure alert.</p></div>
-  <div><span>7</span><p>User runs `/aegis-latest-incidents 5`.</p></div>
-  <div><span>8</span><p>User asks `@Aegis AI INC-... what happened and were CPU or memory high?`.</p></div>
+  <div><span>1</span><p>Preflight: pods ready, smoke check passes, Hub Terraform has no drift.</p></div>
+  <div><span>2</span><p>Trigger checkout pricing latency with a fresh demo run id.</p></div>
+  <div><span>3</span><p>Show the Slack alert and ask one combined resource/fix question.</p></div>
+  <div><span>4</span><p>Trigger pricing unavailable through checkout only.</p></div>
+  <div><span>5</span><p>Run `/aegis-latest-incidents 5` in Slack.</p></div>
+  <div><span>6</span><p>Show Firestore session context and conversation turns.</p></div>
+  <div><span>7</span><p>Show BigQuery lifecycle events, demo report, and SLO report.</p></div>
+  <div><span>8</span><p>Reset failures and explain cost-control shutdown.</p></div>
 </div>
 
 ::: {.notes}
-This slide should make the final presentation feel concrete. The demo is a sequence the class can follow: induce failure, observe pipeline, then interact with the bot.
+For the actual live demo, do not call java-api pricing directly under pricing-unavailable unless you intentionally want an extra Java dependency alert.
 :::
 
-## Team Division
+## Implementation Workstreams
 
 :::: {.team-grid}
 ::: {.team-card}
-[Person 1]{.person}
+[Client]{.person}
 
-<h3>Client environment</h3>
+<h3>Mock workload</h3>
 
-GKE Standard, mock checkout/pricing app, controlled failure endpoints, Cloud Logging sink.
+GKE Standard, java-api, python-api, structured logs, controlled failure endpoints, smoke scripts.
 :::
 
 ::: {.team-card}
-[Person 2]{.person}
+[Hub]{.person}
 
-<h3>Hub infrastructure</h3>
+<h3>Cloud platform</h3>
 
-Terraform structure, BigQuery, Artifact Registry, Cloud Run, CI/CD.
+Terraform, Cloud Run, Pub/Sub, Artifact Registry, Secret Manager, IAM, warm/cold operation.
 :::
 
 ::: {.team-card}
-[Person 3]{.person}
+[Data]{.person}
 
-<h3>Slack and AI UX</h3>
+<h3>Incident evidence</h3>
 
-Slack Gateway, Block Kit messages, Gemini prompts, command design.
+Firestore sessions, BigQuery snapshots, lifecycle events, demo views, SLO reporting.
 :::
 
 ::: {.team-card}
-[Person 4]{.person}
+[UX]{.person}
 
-<h3>Metrics and security</h3>
+<h3>Slack and AI</h3>
 
-Cloud Monitoring queries, cross-project IAM, Query Processor, security checks.
+Slack Gateway, latest incidents command, app mentions, Gemini prompts, metric guardrails, off-topic fallback.
 :::
 ::::
 
 ::: {.notes}
-Replace Person 1 to Person 4 with real names before presenting if needed. Keep the division outcome-based rather than only listing tools.
+If the team wants names on this slide, replace the workstream labels with names. The current version is safer for a repo artifact because it describes ownership without personal data.
 :::
 
-## What This Project Will Prove {.closing-slide}
+## Closing
 
 :::: {.closing-grid}
 ::: {}
 <h3>Cloud architecture</h3>
 
-A separated Hub/Client design with secure cross-project observability.
+Separate Hub/Client projects, cross-project IAM, managed services, and Terraform-managed infrastructure.
 :::
 
 ::: {}
 <h3>Reliable event flow</h3>
 
-At-least-once ingestion, deduplication, durable incident storage, and measurable SLOs.
+At-least-once ingestion, idempotency, dead-letter handling, durable storage, and measured SLOs.
 :::
 
 ::: {}
 <h3>Useful operator workflow</h3>
 
-Slack alerts, latest incidents, incident threads, real metrics, and AI-assisted explanations.
+Slack alerts, latest incidents, incident threads, real metrics, Gemini-assisted explanations, and scoped answers.
 :::
 ::::
 
-<p class="final-line">Aegis AI is scoped for a university budget, but designed with production-grade cloud tradeoffs in mind.</p>
+<p class="final-line">Aegis AI is intentionally course-scale, but it demonstrates production-grade cloud tradeoffs: isolation, observability, reliability, security, cost control, and evidence.</p>
 
 ::: {.notes}
-End by restating the value: the project is not just deploying services, it demonstrates the decisions expected in a cloud computing course: managed services, IAM, storage, APIs, reliability, and cost-aware scaling.
+End by returning to the promise: the project turns a realistic client failure into an incident workflow with Slack context, metrics, durable audit trail, and reproducible operations.
 :::
