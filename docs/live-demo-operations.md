@@ -375,6 +375,25 @@ ORDER BY incident_date DESC
 LIMIT 7'
 ```
 
+Ask a timestamp follow-up:
+
+```text
+@Aegis AI INC-YYYY-NNNNNN what exact time did the incident happen?
+```
+
+Expected: the bot answers directly with UTC and Europe/Warsaw time from
+Firestore `log_timestamp`.
+
+Ask a metric follow-up only after the client Terraform is applied:
+
+```text
+@Aegis AI INC-YYYY-NNNNNN show cpu, memory, and restart metrics around the incident
+```
+
+Expected: the bot shows deterministic metric facts first. If client infra was
+destroyed and Monitoring IAM is gone, it should explicitly say Monitoring
+access to the client project is unavailable.
+
 Clean historical dirty data only after making a backup and only when BigQuery
 has no streaming buffer:
 

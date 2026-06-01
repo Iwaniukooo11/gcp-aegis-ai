@@ -143,6 +143,20 @@ Follow-up app mentions should:
 - append `USER_QUERY_RECEIVED`, `USER_QUERY_ANSWERED`, or
   `USER_QUERY_FAILED` rows to BigQuery `incident_events`
 - include real Cloud Monitoring metric facts for CPU, memory, and restarts
+- answer timestamp questions from Firestore `log_timestamp` in UTC and
+  Europe/Warsaw without Gemini
+- report Cloud Monitoring `403` as missing client-project Monitoring IAM,
+  usually because client-agent Terraform was destroyed
+- prefer memory used MiB over memory limit percent when percent is missing or
+  misleading
+
+Expected timestamp follow-up shape:
+
+```text
+Incident: INC-... | Service: python-api | Scenario: ...
+Time: 2026-05-31 22:27:12 UTC / 2026-06-01 00:27:12 CEST
+Request: GET /api/checkout -> HTTP 500
+```
 
 Latest verified polished run:
 

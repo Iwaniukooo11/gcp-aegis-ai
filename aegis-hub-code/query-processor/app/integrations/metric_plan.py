@@ -294,7 +294,52 @@ def summarize_metric_results(
 
         type_id = GCP_METRIC_TYPE_TO_ID.get(metric_key, metric_key)
         summary[type_id] = _summarize_series(type_id, metric_key, payload, anchor_time)
+    return validate_metric_summary(summary)
+
+
+def validate_metric_summary(summary: dict) -> dict:
+    """Remove or mark metric summaries that would be misleading in Slack."""
+    memory_used = summary.get("memory_utilization", {})
+    memory_limit = summary.get("memory_limit_utilization", {})
+    used_bytes = memory_used.get("used_bytes")
+    limit_percent = memory_limit.get("utilization_percent")
+
+    if (
+        isinstance(memory_used, dict)
+        and isinstance(memory_limit, dict)
+        and memory_used.get("status") == "ok"
+        and memory_limit.get("status") == "ok"
+        and isinstance(used_bytes, (int, float))
+        and used_bytes > 0
+        and isinstance(limit_percent, (int, float))
+        and limit_percent <= 0.0
+    ):
+        updated_limit = dict(memory_limit)
+        updated_limit["status"] = "suppressed"
+        updated_limit["suppression_reason"] = (
+            "memory_limit_utilization was 0.0% while memory used bytes were nonzero"
+        )
+        updated_limit.pop("display", None)
+        summary = dict(summary)
+        summary["memory_limit_utilization"] = updated_limit
+
     return summary
+
+
+def has_successful_metric(summary: dict) -> bool:
+    """Return true when at least one requested metric produced a usable summary."""
+    return any(isinstance(entry, dict) and entry.get("status") == "ok" for entry in summary.values())
+
+
+def failed_metric_types(summary: dict) -> list[str]:
+    """Return metric ids that failed or produced no usable points."""
+    failed = []
+    for type_id, entry in summary.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("status") != "ok":
+            failed.append(str(type_id))
+    return failed
 
 
 def format_metric_facts_line(question: str, summary: dict) -> str | None:

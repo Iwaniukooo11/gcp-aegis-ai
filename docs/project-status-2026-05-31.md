@@ -84,6 +84,22 @@ Memory near incident time: 55.6 MiB
 CPU and memory utilization were not high during the incident.
 ```
 
+Follow-up hardening after Slack audit:
+
+- timestamp/context questions are now intended to be deterministic, using
+  Firestore `log_timestamp` and incident fields before Gemini
+- metric answers should prefer memory used MiB and suppress misleading
+  `0.0%` memory-limit utilization when used bytes are nonzero
+- if client infra is destroyed and `roles/monitoring.viewer` is removed from
+  `aegis-client-420`, metric answers should report missing Monitoring IAM
+  instead of letting Gemini infer from empty/403 metric data
+- Query Processor follow-up events in BigQuery now include classified
+  `question_intent`; raw Slack question text stays in Firestore `messages[]`
+  so BigQuery remains reporting/audit metadata rather than a second chat log
+- Query Processor now stamps appended Firestore messages with `created_at` so
+  repeated identical deterministic answers are not collapsed by Firestore
+  `ArrayUnion`
+
 Slack channel cleanup deleted older bot incident messages where Slack allowed
 deletion. A few very old response-url messages could not be deleted by the bot
 token and now appear only as deleted-message placeholders or old channel
