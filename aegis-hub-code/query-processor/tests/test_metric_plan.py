@@ -3,6 +3,7 @@ import unittest
 
 from app.integrations.metric_plan import (
     format_metric_facts_line,
+    remove_unsupported_resource_pressure_candidates,
     supplement_metric_plan_for_question,
     summarize_metric_results,
     validate_metric_summary,
@@ -145,6 +146,35 @@ class MetricSummaryTests(unittest.TestCase):
         self.assertIn("CPU near incident time: *1.19% of container CPU limit*", facts)
         self.assertIn("Memory near incident time: *125.1 MiB*", facts)
         self.assertNotIn("0.0% of container memory limit", facts)
+
+    def test_normal_resource_metrics_remove_contradicted_resource_pressure_candidates(self) -> None:
+        analysis = {
+            "root_cause_candidates": [
+                "python-api CPU overload caused slow checkout",
+                "java-api pricing dependency was slow or unavailable",
+            ],
+            "confidence": "medium",
+            "additional_signals_needed": [],
+        }
+        summary = {
+            "cpu_utilization": {
+                "status": "ok",
+                "display": "0.43% of container CPU limit",
+                "utilization_percent": 0.43,
+            },
+            "memory_utilization": {
+                "status": "ok",
+                "used_bytes": 58_300_000,
+                "display": "55.6 MiB",
+            },
+        }
+
+        updated = remove_unsupported_resource_pressure_candidates(analysis, summary)
+
+        self.assertEqual(
+            updated["root_cause_candidates"],
+            ["java-api pricing dependency was slow or unavailable"],
+        )
 
 
 if __name__ == "__main__":

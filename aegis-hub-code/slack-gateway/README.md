@@ -1,13 +1,15 @@
 # Slack Gateway
 
 Cloud Run service acting as a thin relay between Slack and internal Aegis Hub
-services. No Firestore, BigQuery, Vertex AI, or Cloud Monitoring access.
+services. It has no BigQuery, Vertex AI, Cloud Monitoring, or incident-session
+access. It uses Firestore only for short-lived Slack Events API idempotency
+receipts.
 
 ## Responsibilities
 
 - `POST /slack/events` — Slack Events API: handle `url_verification` and
   `app_mention`; return 200 immediately; process QP call asynchronously in a
-  detached task
+  detached task; deduplicate Slack retries with Firestore event receipts
 - `POST /slack/commands` — `/aegis-latest-incidents` slash command; ack within
   3s and post full result via response_url from a detached task
 - `POST /v1/internal/incidents/alert` — receive alert payload from Incident
@@ -28,6 +30,18 @@ not in Query Processor. Regex: `INC-\d{4}-\d{6}`.
 If Query Processor returns `SESSION_NOT_FOUND`, Gateway retries briefly before
 posting an error. This covers the small race where a user mentions the bot while
 Incident Analyzer is still seeding Firestore session context.
+
+## Slack event receipts
+
+Slack can retry the same Events API callback when acknowledgements are delayed
+or network delivery is uncertain. Gateway stores one document per Slack
+`event_id` in `slack_event_receipts` before scheduling background work. If the
+same event arrives again, Gateway acknowledges it but does not call Query
+Processor or post a second Slack reply.
+
+Receipts include operational metadata such as channel, thread timestamp,
+incident id, question hash, status, and Slack reply timestamp. They expire by
+Firestore TTL and are not used as conversation memory.
 
 ## OIDC outbound auth
 
@@ -53,10 +67,13 @@ Events API verification.
 
 | Variable | Required | Description |
 |----------|----------|-------------|
+| `GCP_PROJECT` | yes | Hub project containing Firestore receipt collection |
+| `FIRESTORE_DATABASE` | yes | Firestore database for receipt collection |
 | `SLACK_BOT_TOKEN` | yes | From Secret Manager `slack-bot-token` |
 | `SLACK_SIGNING_SECRET` | yes | From Secret Manager `slack-signing-secret` |
 | `QUERY_PROCESSOR_URL` | yes | Internal Cloud Run URL for Query Processor |
 | `DEFAULT_SLACK_CHANNEL_ID` | yes | Slack channel ID for incident alerts |
 | `INTERNAL_ALERT_ALLOWED_SERVICE_ACCOUNT` | yes | Incident Analyzer service account allowed to call alert relay |
+| `SLACK_EVENT_RECEIPT_TTL_HOURS` | no | Default: 24 |
 | `INCIDENT_ANALYZER_URL` | no | Used for potential future direct calls |
 | `ENVIRONMENT` | no | Default: dev |

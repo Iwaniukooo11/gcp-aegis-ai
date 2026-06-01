@@ -402,6 +402,80 @@ def format_metric_facts_line(question: str, summary: dict) -> str | None:
     return "\n".join(lines) if lines else None
 
 
+def format_resource_interpretation(summary: dict) -> str | None:
+    """Return deterministic resource-pressure interpretation for Slack."""
+    cpu = _first_ok_metric(summary, _CPU_FACT_PRIORITY)
+    memory_limit = summary.get("memory_limit_utilization", {})
+    memory_used = summary.get("memory_utilization", {})
+
+    cpu_percent = cpu.get("utilization_percent")
+    memory_percent = memory_limit.get("utilization_percent")
+    used_mib = memory_used.get("used_mib")
+    if not isinstance(used_mib, (int, float)) and isinstance(memory_used.get("used_bytes"), (int, float)):
+        used_mib = memory_used["used_bytes"] / (1024 * 1024)
+
+    cpu_normal = isinstance(cpu_percent, (int, float)) and cpu_percent < 70.0
+    memory_normal = (
+        isinstance(memory_percent, (int, float))
+        and memory_percent < 70.0
+    ) or (
+        memory_used.get("status") == "ok"
+        and isinstance(used_mib, (int, float))
+        and used_mib < 256.0
+    )
+
+    if cpu_normal and memory_normal:
+        return "Available resource metrics do not support CPU or memory exhaustion as the primary cause."
+
+    elevated = []
+    if isinstance(cpu_percent, (int, float)) and cpu_percent >= 70.0:
+        elevated.append("CPU")
+    if isinstance(memory_percent, (int, float)) and memory_percent >= 70.0:
+        elevated.append("memory")
+    if elevated:
+        return f"Resource metrics show elevated {' and '.join(elevated)} usage; treat resource pressure as a possible contributing signal."
+
+    return None
+
+
+def remove_unsupported_resource_pressure_candidates(analysis: dict, summary: dict) -> dict:
+    """Remove root-cause candidates contradicted by normal CPU/memory metrics."""
+    interpretation = format_resource_interpretation(summary)
+    if interpretation != "Available resource metrics do not support CPU or memory exhaustion as the primary cause.":
+        return analysis
+
+    blocked_terms = (
+        "overload",
+        "overloaded",
+        "cpu pressure",
+        "memory pressure",
+        "resource pressure",
+        "resource exhaustion",
+        "resource saturation",
+        "cpu exhaustion",
+        "memory exhaustion",
+        "out of memory",
+        "oom",
+    )
+    candidates = analysis.get("root_cause_candidates")
+    if not isinstance(candidates, list):
+        return analysis
+
+    filtered = [
+        candidate
+        for candidate in candidates
+        if not any(term in str(candidate).lower() for term in blocked_terms)
+    ]
+    updated = dict(analysis)
+    updated["root_cause_candidates"] = filtered or [
+        (
+            "Available CPU and memory metrics do not support resource exhaustion; "
+            "inspect incident context, upstream dependency health, logs, and recent changes."
+        )
+    ]
+    return updated
+
+
 def _first_ok_metric(summary: dict, type_ids: tuple[str, ...]) -> dict:
     for type_id in type_ids:
         entry = summary.get(type_id, {})

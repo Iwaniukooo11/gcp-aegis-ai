@@ -62,16 +62,88 @@ def build_incident_context(session: dict) -> dict:
 
 def classify_question_intent(question: str) -> str:
     """Classify question intent before invoking Gemini."""
-    q = question.lower()
-    if any(term in q for term in ("cpu", "memory", "mem", "metric", "resource", "restart", "utilization")):
+    intents = classify_question_intents(question)
+    if intents["wants_metrics"]:
         return "metrics"
-    if any(term in q for term in ("what time", "exact time", "timestamp", "when did", "when was")):
+    if intents["wants_fix"]:
+        return "fix"
+    if intents["wants_cause"]:
+        return "general"
+    if intents["wants_time"]:
         return "time"
-    if "when" in q and any(term in q for term in ("happen", "occur", "start", "incident")):
-        return "time"
-    if any(term in q for term in ("context", "details", "what do you know", "which pod", "correlation")):
+    if intents["wants_context"]:
         return "context"
     return "general"
+
+
+def classify_question_intents(question: str) -> dict:
+    """Return all user intents present in a Slack question."""
+    q = question.lower()
+    wants_metrics = any(
+        term in q
+        for term in ("cpu", "memory", "mem", "metric", "resource", "restart", "utilization")
+    )
+    wants_time = any(
+        term in q for term in ("what time", "exact time", "timestamp", "when did", "when was")
+    ) or ("when" in q and any(term in q for term in ("happen", "occur", "start", "incident")))
+    wants_context = any(
+        term in q for term in ("context", "details", "what do you know", "which pod", "correlation")
+    )
+    wants_fix = any(
+        term in q
+        for term in (
+            "how to fix",
+            "fix this",
+            "what should i do",
+            "what to do",
+            "recommend",
+            "next action",
+            "next step",
+            "mitigate",
+            "resolve",
+            "remediate",
+            "recover",
+            "repair",
+            "what should i check",
+        )
+    )
+    wants_cause = any(
+        term in q
+        for term in (
+            "why",
+            "cause",
+            "root cause",
+            "what happened",
+            "what is wrong",
+            "happening",
+            "explain",
+            "analysis",
+        )
+    )
+    if not any((wants_metrics, wants_time, wants_context, wants_fix, wants_cause)):
+        wants_cause = True
+    return {
+        "wants_metrics": wants_metrics,
+        "wants_time": wants_time,
+        "wants_context": wants_context,
+        "wants_fix": wants_fix,
+        "wants_cause": wants_cause,
+    }
+
+
+def intent_labels(intents: dict) -> list[str]:
+    """Return stable labels for audit events."""
+    labels = []
+    for label, enabled in (
+        ("time", intents.get("wants_time")),
+        ("metrics", intents.get("wants_metrics")),
+        ("context", intents.get("wants_context")),
+        ("cause", intents.get("wants_cause")),
+        ("fix", intents.get("wants_fix")),
+    ):
+        if enabled:
+            labels.append(label)
+    return labels or ["general"]
 
 
 def format_context_block(context: dict) -> str:
@@ -130,4 +202,59 @@ def format_degraded_monitoring_answer(context: dict, reason: str) -> str:
         lines.append("*Next action:* inspect the `java-api` pricing response contract and recent schema changes.")
     elif context.get("upstream_service"):
         lines.append(f"*Next action:* inspect `{context['upstream_service']}` health, logs, and recent changes.")
+    return "\n".join(lines)
+
+
+def format_next_actions(context: dict) -> str:
+    """Return deterministic remediation steps for known incident scenarios."""
+    scenario = context.get("scenario") or ""
+    upstream = context.get("upstream_service") or "upstream service"
+    service = context.get("service_name") or "service"
+    path = context.get("path") or "the failing endpoint"
+
+    if scenario == "PYTHON_DOWNSTREAM_TIMEOUT":
+        actions = [
+            f"Check `{upstream}` logs around the incident time for slow pricing requests.",
+            f"Check `{upstream}` pod readiness, health, and recent rollout or config changes.",
+            f"Verify `{service}` can reach `{upstream}` through the Kubernetes service.",
+            f"If latency started after a rollout, roll back the recent `{upstream}` pricing change.",
+            f"Re-run `{path}` and confirm no new timeout incident appears.",
+        ]
+    elif scenario in ("PYTHON_DOWNSTREAM_5XX", "JAVA_PRICING_5XX"):
+        actions = [
+            f"Check `{upstream if upstream != 'upstream service' else service}` logs for HTTP 5xx errors.",
+            "Check recent deployment, config, and dependency-health changes.",
+            "Restore or roll back the failing pricing dependency.",
+            f"Re-run `{path}` and verify checkout succeeds.",
+        ]
+    elif scenario == "PYTHON_DOWNSTREAM_CONTRACT_REGRESSION":
+        actions = [
+            f"Compare the `{upstream}` pricing response with the schema expected by `{service}`.",
+            f"Check recent `{upstream}` schema or serialization changes.",
+            f"Roll back the incompatible `{upstream}` response or update `{service}` parsing logic.",
+            "Add or run a contract test for subtotal, tax, currency, and total fields.",
+        ]
+    elif scenario == "PYTHON_CHECKOUT_CALCULATION_BUG":
+        actions = [
+            f"Inspect `{service}` checkout calculation and discount logic.",
+            "Check recent code, feature-flag, or configuration changes affecting totals.",
+            "Roll back the calculation change or patch the invalid-total handling.",
+            f"Re-run `{path}` and verify the response is HTTP 200.",
+        ]
+    elif context.get("upstream_service"):
+        actions = [
+            f"Check `{upstream}` health, logs, and recent rollout or config changes.",
+            f"Verify connectivity from `{service}` to `{upstream}`.",
+            f"Re-run `{path}` and confirm the incident stops reproducing.",
+        ]
+    else:
+        actions = [
+            f"Check `{service}` logs around the incident time.",
+            "Check recent rollout and configuration changes.",
+            "Verify pod health and Cloud Monitoring metrics.",
+            f"Re-run `{path}` and confirm recovery.",
+        ]
+
+    lines = ["*Next actions:*"]
+    lines.extend(f"{index}. {action}" for index, action in enumerate(actions, start=1))
     return "\n".join(lines)

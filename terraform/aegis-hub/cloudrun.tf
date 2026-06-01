@@ -24,6 +24,18 @@ resource "google_cloud_run_v2_service" "slack_gateway" {
         value = var.environment
       }
       env {
+        name  = "GCP_PROJECT"
+        value = var.hub_project_id
+      }
+      env {
+        name  = "FIRESTORE_DATABASE"
+        value = google_firestore_database.session_db.name
+      }
+      env {
+        name  = "SLACK_EVENT_RECEIPT_TTL_HOURS"
+        value = "24"
+      }
+      env {
         name  = "QUERY_PROCESSOR_URL"
         value = google_cloud_run_v2_service.query_processor.uri
       }
@@ -62,6 +74,7 @@ resource "google_cloud_run_v2_service" "slack_gateway" {
 
   depends_on = [
     google_project_service.enabled_apis,
+    google_firestore_field.slack_event_receipts_ttl,
     google_project_iam_member.slack_gateway_hub_permissions,
   ]
 }

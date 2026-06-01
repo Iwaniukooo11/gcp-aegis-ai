@@ -531,7 +531,9 @@ When an incident is first processed and alerted, Incident Analyzer **must** crea
 
 ### 7.3 Slack Gateway
 
-**No Firestore access** in target architecture.
+Slack Gateway does not read or write Query Processor session documents and does
+not access incident conversation history. It only owns separate short-lived
+Firestore `slack_event_receipts` documents for Slack Events API idempotency.
 
 ---
 
@@ -543,7 +545,10 @@ When an incident is first processed and alerted, Incident Analyzer **must** crea
 - **Incident-time anchor:** Query Processor uses `sessions/{incident_id}.log_timestamp` when present, falling back to `created_at`. Monitoring windows are anchored to the actual client log time, not the time when a Slack user asks the question.
 - **Deterministic context:** Slack responses prepend incident context with UTC and Europe/Warsaw incident time. Direct timestamp/context questions are answered from Firestore without Gemini or Monitoring.
 - **Intent precedence:** explicit metric/resource words such as `cpu`, `memory`, `metric`, `resource`, `restart`, or `utilization` take precedence over time words such as `when`. A question like "what was resource usage when it happened?" must use the metric path, not the time-only path.
+- **Multi-intent questions:** a single user message can ask for time, metrics, cause, and remediation at once. Query Processor records all detected intents in BigQuery `incident_events.details_json.question_intents` and returns one Slack answer rather than splitting the response.
 - **Deterministic facts:** Slack responses prepend deterministic CPU/memory/restart facts computed from Cloud Monitoring before Gemini-written explanation text whenever metrics were fetched, including general questions where the metric planner chose resource checks. Gemini must not invent or format metric values.
+- **Resource-pressure guardrail:** when CPU and memory metrics are normal, Query Processor adds a deterministic statement that the data does not support CPU or memory exhaustion as the primary cause and removes Gemini root-cause candidates contradicted by those metrics.
+- **Remediation guidance:** if the question asks how to fix or mitigate an incident, Query Processor appends deterministic scenario-specific next actions after the analysis. Gemini can explain, but the main operational checklist comes from the known incident scenario and context.
 - **Memory units:** memory used bytes/MiB is the primary memory fact. If the planner requests `memory_limit_utilization`, Query Processor also fetches `memory_utilization`. Bare `0.0%` memory-limit readings are suppressed because they are misleading in GKE while used-byte samples exist.
 - **Monitoring unavailable:** if Monitoring returns `403`, the response must say cross-project Monitoring access is unavailable and client-agent Terraform/IAM must be restored.
 - **Data retention:** Use provider defaults; do not duplicate time series in Hub storage.
@@ -565,10 +570,10 @@ appends user-query lifecycle events for audit/reporting.
 
 For app-mention follow-ups, Firestore remains the full conversation store.
 BigQuery `incident_events.details_json` deliberately stores audit metadata
-instead of raw question text: `question_length`, `question_intent`,
-`metrics_fetched`, Monitoring degradation flags, failed metric names, and
-processing latency. This keeps BigQuery useful for reporting while avoiding
-duplicating Slack conversation text outside Firestore.
+instead of raw question text: `question_length`, primary `question_intent`,
+all `question_intents`, `metrics_fetched`, Monitoring degradation flags, failed
+metric names, and processing latency. This keeps BigQuery useful for reporting
+while avoiding duplicating Slack conversation text outside Firestore.
 
 Firestore `messages[]` entries appended by Query Processor include
 `created_at`. This keeps repeated identical deterministic replies as separate

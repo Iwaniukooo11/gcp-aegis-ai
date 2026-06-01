@@ -72,8 +72,9 @@ Important implementation decisions:
 - The old **Metrics Service** role is now **Query Processor**.
 - Slack Gateway is intentionally thin: Slack ingress, Slack egress, Query
   Processor relay, and Incident Analyzer alert relay.
-- Slack Gateway has no direct Firestore, BigQuery, Cloud Monitoring, or Vertex
-  AI access.
+- Slack Gateway has no direct incident-session Firestore, BigQuery, Cloud
+  Monitoring, or Vertex AI access. It uses Firestore only for short-lived Slack
+  Events API idempotency receipts.
 - Incident Analyzer receives Pub/Sub push messages, normalizes incidents,
   writes Firestore/BigQuery, and sends alert payloads to Slack Gateway.
 - Query Processor handles app mentions and `/aegis-latest-incidents`.
@@ -113,7 +114,7 @@ presentation/         Course presentation deck source and rendered HTML
 - Keep public documentation in `docs/` up to date with code and Terraform.
 - Do not add extra slash commands, Cloud SQL, Autopilot migration, or
   destructive OOM/crash demo paths unless the project scope explicitly changes.
-- Keep Slack Gateway thin. Do not give it data-plane permissions.
+- Keep Slack Gateway thin. Do not give it incident data-plane permissions.
 - Prefer deterministic incident handling for known demo scenarios; use Gemini
   only where open-ended explanation is useful.
 - Do not commit secrets, `.tfvars`, generated local caches, or raw Slack tokens.

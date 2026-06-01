@@ -394,6 +394,22 @@ Expected: the bot shows deterministic metric facts first. If client infra was
 destroyed and Monitoring IAM is gone, it should explicitly say Monitoring
 access to the client project is unavailable.
 
+Ask combined questions in one visible Slack message when validating the demo:
+
+```text
+@Aegis AI INC-YYYY-NNNNNN what was resource usage when it happened? how do we fix this?
+```
+
+Expected: exactly one bot reply in the incident thread. It should include the
+incident timestamp/context, deterministic CPU and memory facts, a clear
+statement when CPU/RAM do not support resource exhaustion, and scenario-specific
+next actions.
+
+Do not inject signed synthetic `/slack/events` payloads into the professor demo
+thread. Directly posting a fabricated Events API request bypasses a visible
+Slack user message and can make it look as if the bot replied twice. Use a real
+Slack message for user-facing validation, or use a separate validation channel.
+
 Clean historical dirty data only after making a backup and only when BigQuery
 has no streaming buffer:
 

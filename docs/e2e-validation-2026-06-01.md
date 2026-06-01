@@ -227,8 +227,62 @@ The bugs found during validation were:
 - follow-up text containing both `resource usage` and `when it happened` was
   treated as a time-only question
 - one Slack alert footer used stale `@aegis-bot` wording
+- one apparent duplicate Slack reply was traced to a manually injected signed
+  `/slack/events` test payload for the same incident thread. It was not a Slack
+  retry, but it showed that validation should not create hidden thread turns.
 
-All three were fixed, covered by tests, redeployed, and retested against Slack.
+The first three were fixed, covered by tests, redeployed, and retested against
+Slack. A follow-up hardening change added Firestore-backed Slack event receipts
+so real Slack Events API retries are idempotent, plus multi-intent handling so a
+single "resources + how to fix" question gets one complete answer.
 
-Client infra is currently on. Turn it off with the documented runbook when not
-actively working to avoid burning credits.
+## Post-Hardening Validation
+
+Additional Slack/query hardening was deployed on 2026-06-01 after the duplicate
+reply investigation.
+
+Validated changes:
+
+- Slack Gateway stores short-lived Firestore `slack_event_receipts` before
+  scheduling app-mention background work. Duplicate Slack `event_id` deliveries
+  are acknowledged but do not call Query Processor or post another Slack reply.
+- Query Processor detects multi-intent questions. A single message asking for
+  resources, incident time, and remediation now follows one metrics path and
+  returns one complete answer.
+- Query Processor always inserts deterministic CPU/memory facts into the final
+  Slack text when metrics were fetched, instead of relying on the model
+  formatter to include them.
+- Query Processor adds deterministic next actions for fix/remediation
+  questions and removes root-cause candidates contradicted by normal CPU/RAM
+  metrics.
+
+Validation commands and results:
+
+- `uv run pytest slack_gateway incident_analyzer query_processor` from `tests/`:
+  `53 passed`
+- `uv run python -m unittest discover -s tests` from
+  `aegis-hub-code/query-processor/`: `17 passed`
+- `uv run python -m unittest discover -s tests` from
+  `aegis-hub-code/incident-analyzer/`: `10 passed`
+- `terraform -chdir=terraform/aegis-hub validate -no-color`: success
+- `terraform -chdir=terraform/aegis-hub plan -detailed-exitcode -no-color
+  -input=false`: no changes after apply
+- Slack Gateway `/health` and `/ready`: `{"status":"ok"}` and
+  `{"status":"ready"}`
+- Query Processor `/health` and `/ready` with an identity token:
+  `{"status":"ok"}` and `{"status":"ready"}`
+- Slack Events API `url_verification` signed with the real Slack signing secret:
+  HTTP 200 and the expected challenge response
+- Query Processor `/v1/incidents/latest?limit=3`: returned only realistic
+  checkout/pricing incidents from `python-api`
+
+Deployed revisions after validation:
+
+- Slack Gateway: `aegis-slack-gateway-00012-sbz`
+- Query Processor: `aegis-query-processor-00020-jhs`
+
+Terraform now manages the Firestore TTL field for `slack_event_receipts.ttl`,
+and Hub infrastructure is back to a no-drift Terraform plan.
+
+For cost control, turn the client infra off with the documented runbook when
+not actively working or rehearsing the demo.

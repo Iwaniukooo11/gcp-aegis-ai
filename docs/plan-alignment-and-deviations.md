@@ -73,7 +73,7 @@ flowchart TB
 | Original plan or diagram | Current version | Why this is acceptable |
 | --- | --- | --- |
 | Service called `Metrics Service` | Service is called `Query Processor` | Same responsibility, clearer name. It handles incident questions, latest incidents, Monitoring reads, and Gemini-backed explanations. |
-| Slack Gateway directly manages Firestore/Gemini in the old PDF | Slack Gateway is a thin relay; Query Processor owns Firestore, BigQuery, Monitoring, and Gemini for user questions | Better least-privilege design. Slack Gateway only verifies Slack requests, acknowledges quickly, and posts messages. |
+| Slack Gateway directly manages Firestore/Gemini in the old PDF | Slack Gateway is a thin relay; Query Processor owns Firestore sessions, BigQuery, Monitoring, and Gemini for user questions. Gateway writes only short-lived Slack event receipts for idempotency. | Better least-privilege design. Slack Gateway only verifies Slack requests, acknowledges quickly, prevents duplicate Slack retry handling, and posts messages. |
 | Incident Analyzer may post directly to Slack | Incident Analyzer sends alert payloads to Slack Gateway | Centralizes Slack token usage and formatting in one service. |
 | `/aegis status`, `/aegis explain`, `/aegis help` listed as planned or optional commands | MVP supports `/aegis-latest-incidents` and app mentions with `INC-...` | Keeps the user interface small and fully tested. App mentions cover incident explanation and follow-up use cases. |
 | Metrics Service may query Cloud Logging for recent errors | Query Processor mainly uses Firestore incident context and Cloud Monitoring metrics | The error log has already been normalized into Firestore and BigQuery by Incident Analyzer. Direct Cloud Logging reads are not needed for the validated demo path. |
@@ -108,8 +108,9 @@ Use this wording during the presentation:
 Our M1 plan described the target architecture. During implementation we kept
 the same product goal, but tightened a few service boundaries. The largest
 change is that the old Metrics Service became Query Processor and Slack Gateway
-became a thin Slack-only relay. We also chose GKE Standard instead of Autopilot
-because it was cheaper and more predictable for a one-node university demo.
+became a thin Slack-only relay, with only short-lived event receipts for retry
+deduplication. We also chose GKE Standard instead of Autopilot because it was
+cheaper and more predictable for a one-node university demo.
 The incident pipeline, storage design, Slack workflow, SLO evidence, and
 cross-project monitoring goals are still implemented.
 ```
