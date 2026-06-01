@@ -37,10 +37,9 @@ def test_latest_incidents_query_excludes_legacy_non_application_noise(qp_bq):
         rows = qp_bq.get_latest_incidents(limit=5)
 
     assert rows[0]["incident_id"] == "INC-2026-000042"
-    assert "terminal_status = 'SUCCESS'" in fake_client.query_text
+    assert "terminal_status IN ('SUCCESS', 'PARTIAL_SUCCESS')" in fake_client.query_text
     assert "severity IN ('ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY')" in fake_client.query_text
     assert "error_type IS NOT NULL" in fake_client.query_text
     assert "TRIM(error_type) != ''" in fake_client.query_text
-    assert "k8s-pod/app_kubernetes_io/part-of" in fake_client.query_text
-    assert "service_name IN ('java-api', 'python-api', 'python-worker')" in fake_client.query_text
+    assert "COALESCE(incident_scope, 'SERVICE_SIGNAL') IN ('CUSTOMER_IMPACT', 'DEPENDENCY_SIGNAL')" in fake_client.query_text
     assert "QUALIFY ROW_NUMBER()" in fake_client.query_text

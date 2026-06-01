@@ -158,7 +158,7 @@ def _deterministic_slack_alert(incident_id: str, normalized: dict, classificatio
             f"*{incident_id}* | Service: *{service_name}* | Severity: *{severity}* | Error: *{error_type}*",
             f"*Summary:* {_slack_line(ai_summary)}",
             f"*Recommendation:* {_slack_line(ai_recommendation)}",
-            f"_Reply with `@aegis-bot {incident_id} <your question>` for incident-specific analysis._",
+            f"_Reply in this thread with `@Aegis AI {incident_id} <your question>` for incident-specific analysis._",
         ]
     )
 

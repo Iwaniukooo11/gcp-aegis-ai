@@ -63,14 +63,14 @@ def build_incident_context(session: dict) -> dict:
 def classify_question_intent(question: str) -> str:
     """Classify question intent before invoking Gemini."""
     q = question.lower()
+    if any(term in q for term in ("cpu", "memory", "mem", "metric", "resource", "restart", "utilization")):
+        return "metrics"
     if any(term in q for term in ("what time", "exact time", "timestamp", "when did", "when was")):
         return "time"
     if "when" in q and any(term in q for term in ("happen", "occur", "start", "incident")):
         return "time"
     if any(term in q for term in ("context", "details", "what do you know", "which pod", "correlation")):
         return "context"
-    if any(term in q for term in ("cpu", "memory", "mem", "metric", "resource", "restart", "utilization")):
-        return "metrics"
     return "general"
 
 

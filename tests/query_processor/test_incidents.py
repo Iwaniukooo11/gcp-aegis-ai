@@ -27,6 +27,18 @@ _ANALYSIS = {
     "additional_signals_needed": [],
 }
 _SLACK_TEXT = "*INC-2026-000042* Memory leak detected in java-api. Increase heap size."
+_MEMORY_METRICS = {
+    "kubernetes.io/container/memory/used_bytes": [
+        {
+            "points": [
+                {
+                    "end_time": "2026-05-21T00:00:00Z",
+                    "value": 64 * 1024 * 1024,
+                }
+            ]
+        }
+    ]
+}
 
 
 class TestGetLatestIncidents:
@@ -74,7 +86,7 @@ class TestQueryIncident:
         with patch.object(qp_firestore, "get_session", return_value=sample_session), \
              patch.object(qp_firestore, "append_messages"), \
              patch.object(qp_vertex, "plan_metrics", return_value=_METRIC_PLAN), \
-             patch.object(qp_monitoring, "execute_plan", return_value={"kubernetes.io/container/memory/used_bytes": [{"points": []}]}), \
+             patch.object(qp_monitoring, "execute_plan", return_value=_MEMORY_METRICS), \
              patch.object(qp_vertex, "analyze_metrics", return_value=_ANALYSIS), \
              patch.object(qp_vertex, "format_slack_response", return_value=_SLACK_TEXT):
             resp = client.post(
@@ -85,7 +97,8 @@ class TestQueryIncident:
         assert resp.status_code == 200
         body = resp.json()
         assert body["incident_id"] == "INC-2026-000042"
-        assert body["slack_text"] == _SLACK_TEXT
+        assert body["slack_text"].endswith(_SLACK_TEXT)
+        assert "*Incident:* `INC-2026-000042`" in body["slack_text"]
         assert body["session_updated"] is True
         assert body["metrics_fetched"] is True
         assert "timestamp" in body
@@ -132,10 +145,12 @@ class TestQueryIncident:
              patch.object(qp_vertex, "format_slack_response", return_value=degraded_text):
             resp = client.post(
                 "/v1/incidents/INC-2026-000042/query",
-                json={"text": "what is wrong"},
+                json={"text": "why is memory spiking"},
             )
 
         assert resp.status_code == 200
         body = resp.json()
-        assert body["slack_text"] == degraded_text
+        assert "No usable Cloud Monitoring points were returned" in body["slack_text"]
+        assert "memory_utilization" in body["slack_text"]
+        assert degraded_text not in body["slack_text"]
         assert body["metrics_fetched"] is False

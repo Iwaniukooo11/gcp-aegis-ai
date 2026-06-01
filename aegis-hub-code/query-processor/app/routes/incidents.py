@@ -222,7 +222,10 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
             metrics_fetched = True
         except Exception as exc:
             logger.warning("Monitoring query failed for %s: %s", incident_id, exc)
-            metric_results = {"error": str(exc)}
+            metric_results = {
+                metric.get("type") or "unknown_metric": {"error": str(exc)}
+                for metric in metric_plan_body.get("metrics", [])
+            }
 
     metric_summary = metric_plan.summarize_metric_results(metric_results, anchor_time=anchor_time)
     metrics_fetched = metric_plan.has_successful_metric(metric_summary)

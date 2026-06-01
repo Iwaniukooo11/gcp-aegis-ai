@@ -376,7 +376,7 @@ The final alert text should be produced with a deterministic template:
 *INC-...* | Service: *service* | Severity: *ERROR* | Error: *error_type*
 *Summary:* ...
 *Recommendation:* ...
-_Reply with `@aegis-bot INC-... <your question>` for incident-specific analysis._
+_Reply in this thread with `@Aegis AI INC-... <your question>` for incident-specific analysis._
 ```
 
 This is the primary message Slack Gateway should post if analysis succeeded.

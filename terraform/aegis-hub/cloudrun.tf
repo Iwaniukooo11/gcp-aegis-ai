@@ -153,7 +153,7 @@ resource "google_cloud_run_v2_service" "query_processor" {
   template {
     service_account = google_service_account.query_processor.email
     containers {
-      image = local.query_processor_image
+      image = var.query_processor_image
 
       env {
         name  = "GCP_PROJECT"

@@ -213,6 +213,11 @@ def analyze_metrics(
         "Use upstream_service, path, short_message, and ai_summary from incident context. "
         "If CPU and memory values are low or normal, say they do not support resource exhaustion "
         "as the cause. "
+        "Do not list overload, CPU pressure, memory pressure, or resource saturation as a root "
+        "cause unless metric_results or incident context explicitly support it. "
+        "For PYTHON_DOWNSTREAM_TIMEOUT and other upstream dependency scenarios, prefer measured "
+        "dependency latency, dependency unavailability, and recent upstream changes over unmeasured "
+        "resource-pressure hypotheses. "
         "Do not describe checkout dependency failures as chaos unless the incident context explicitly "
         "says the failing request path was /chaos/*. "
         "Return ONLY valid JSON with keys: "
@@ -323,6 +328,7 @@ def format_analysis_only(
     system_prompt = (
         "Format root cause candidates for Slack (mrkdwn). Max 5 lines. "
         "Do not repeat or contradict metric_facts. Do not state CPU/memory numbers. "
+        "Do not mention overload or resource saturation unless the analysis says metrics support it. "
         "Do not call the incident chaos unless analysis explicitly says the failing path was /chaos/*. "
         "Return ONLY mrkdwn."
     )

@@ -270,7 +270,7 @@ In Slack:
 
 ```text
 /aegis-latest-incidents 5
-@<aegis-bot-name> INC-YYYY-NNNNNN what happened and what should I check first?
+@Aegis AI INC-YYYY-NNNNNN what happened and what should I check first?
 ```
 
 Expected bot behavior:

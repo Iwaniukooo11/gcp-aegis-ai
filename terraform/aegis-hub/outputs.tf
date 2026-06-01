@@ -49,8 +49,3 @@ output "query_processor_url" {
   description = "Private Query Processor URL used by the Slack Gateway"
   value       = google_cloud_run_v2_service.query_processor.uri
 }
-
-output "metrics_service_url" {
-  description = "Deprecated alias for query_processor_url"
-  value       = google_cloud_run_v2_service.query_processor.uri
-}

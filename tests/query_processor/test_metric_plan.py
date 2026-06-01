@@ -45,7 +45,7 @@ def test_format_metric_facts_uses_available_cpu_fallback():
 
     line = metric_plan.format_metric_facts_line("cpu?", summary)
 
-    assert line == "CPU at incident time: *~0.12 cores (avg over last sample interval)*"
+    assert line == "CPU near incident time: *~0.12 cores (avg over last sample interval)*"
 
 
 def test_monitoring_point_value_preserves_zero_int64():

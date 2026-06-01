@@ -111,7 +111,7 @@ class CheckoutDependencyClassificationTests(unittest.TestCase):
 
         self.assertIn("*INC-2026-123456*", result)
         self.assertIn("*Summary:* Customer checkout failed inside python-api.", result)
-        self.assertIn("@aegis-bot INC-2026-123456", result)
+        self.assertIn("@Aegis AI INC-2026-123456", result)
         self.assertNotIn("chaos", result.lower())
 
 

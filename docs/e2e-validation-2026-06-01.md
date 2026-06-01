@@ -10,7 +10,7 @@ Validation run after turning the client infrastructure back on.
 - Namespace: `aegis-demo`
 - Demo run ID: `validation-e2e-20260601-111422`
 - Client image tag: `validation-20260601-111047`
-- Query Processor revision after hardening: `aegis-query-processor-00017-jv8`
+- Query Processor revision after hardening: `aegis-query-processor-00019-wlz`
 
 ## Infrastructure State
 
@@ -149,6 +149,25 @@ Follow-up questions were sent through the real Slack Events API path.
   - `2026-06-01 11:14:49 CEST`
 - No Gemini hallucination or "timestamp needed" fallback appeared.
 
+Post-fix retest on `INC-2026-288828`:
+
+- Scenario: `PYTHON_DOWNSTREAM_TIMEOUT`
+- Alert thread footer used the real app mention format:
+  `@Aegis AI INC-2026-288828 <your question>`
+- Question: `is this resource exhaustion or upstream failure? show cpu and memory and recommend fix`
+- Bot included deterministic incident context, including UTC and Europe/Warsaw
+  incident time, request path/status, upstream service, pod, namespace, cluster,
+  and correlation ID.
+- Bot reported real Cloud Monitoring values:
+  - CPU near incident time: about `0.43%` of container CPU limit
+  - Memory near incident time: about `55.6 MiB`
+- Bot did not claim resource exhaustion. It identified upstream `java-api`
+  latency/unresponsiveness or network/connectivity as the likely causes.
+- Question: `what was resource usage when it happened?`
+- Bot returned CPU and memory facts instead of incorrectly treating the wording
+  as a time-only question. The intent classifier now gives metric/resource
+  words precedence over `when`.
+
 ## Cloud Monitoring Check
 
 Raw Monitoring API returned live GKE metrics for the incident pods.
@@ -174,14 +193,14 @@ Raw Monitoring API returned live GKE metrics for the incident pods.
 - Average alert latency between about `2.7s` and `7.1s` per scenario
 - Average processing latency between about `1.1s` and `1.9s` per scenario
 
-`incident_slo_report_v` for `2026-06-01` showed:
+`incident_slo_report_v` for `2026-06-01` after the post-fix retest showed:
 
-- `total_incidents = 5`
-- `successful_incidents = 5`
+- `total_incidents = 6`
+- `successful_incidents = 6`
 - `processing_success_rate = 1.0`
 - `slack_alert_success_rate = 1.0`
 - `p95_alert_latency_ms = 7081`
-- `p95_processing_latency_ms = 1912`
+- `p95_processing_latency_ms = 2611`
 
 ## Operational Health
 
@@ -201,8 +220,15 @@ GKE workload error log -> Cloud Logging sink -> Hub Pub/Sub -> Incident Analyzer
 follow-up -> Query Processor -> Cloud Monitoring metrics -> Firestore/BigQuery
 query audit.
 
-The only bug found during validation was metric wording in a general Java
-follow-up. It was fixed and retested successfully.
+The bugs found during validation were:
+
+- metric wording in a general Java follow-up exposed a misleading bare `0.0%`
+  memory-limit reading
+- follow-up text containing both `resource usage` and `when it happened` was
+  treated as a time-only question
+- one Slack alert footer used stale `@aegis-bot` wording
+
+All three were fixed, covered by tests, redeployed, and retested against Slack.
 
 Client infra is currently on. Turn it off with the documented runbook when not
 actively working to avoid burning credits.
