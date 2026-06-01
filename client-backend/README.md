@@ -1,21 +1,19 @@
 # Client Backend
 
-Local mock client backend for Aegis AI.
+Mock client backend for Aegis AI.
 
-Milestone 1 builds two backend services locally before deploying anything to
-Google Cloud:
+The client backend contains two services used in the live GKE demo:
 
-- `python-api`: FastAPI service, later exposed on port `8000`.
-- `java-api`: Spring Boot service, later exposed on port `8080`.
+- `python-api`: FastAPI checkout service, exposed on port `8000`.
+- `java-api`: Spring Boot pricing service, exposed on port `8080`.
 
 The final client infrastructure target is the separate GCP project
 `aegis-client-420`. Local development still works with Docker Compose, and the
 GKE deployment path now lives in `client-backend/k8s`.
 
-## Current Status
-
-The Python and Java services run together with Docker Compose and deploy to the
-client GKE cluster with repeatable Kubernetes manifests.
+The Python and Java services run together with Docker Compose for local
+development and deploy to the client GKE cluster with repeatable Kubernetes
+manifests.
 
 ## Python Service
 
@@ -144,8 +142,7 @@ See [Client Incident Management](../docs/client-incident-management.md) for the 
 
 ## Local Contract
 
-Both services must eventually use the same configuration and observability
-contract:
+Both services use the same configuration and observability contract:
 
 - `CLIENT_PROJECT_ID=aegis-client-420`
 - `ENVIRONMENT=local`
@@ -155,5 +152,6 @@ contract:
 - stable correlation IDs via `X-Correlation-ID`
 - deterministic failure scenarios, not random failure generation
 
-See `docs/architecture.md` and `docs/milestone-1-plan.md` for the detailed
-first milestone design.
+See [Client Workload Deployment](../docs/client-workload-deployment.md),
+[Client Incident Management](../docs/client-incident-management.md), and the
+local notes in `docs/architecture.md` for the current design.

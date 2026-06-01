@@ -743,7 +743,7 @@ allows the service to scale to zero when idle.
 ## 14. Related documents
 
 - `docs/query-processor-spec.md` — Query Processor specification (Gateway's primary dependency)
-- `.llm_context/Aegis_AI_M1_Checkpoint_with_Firebase.md` — Original architecture (partially superseded)
+- `.llm_context/Aegis_AI_plan.pdf` — Original architecture plan (partially superseded)
 - `AGENTS.md` — Current architecture (thin Gateway, Query Processor separation)
 - `terraform/aegis-hub/cloudrun.tf` — Infrastructure definition
 - `terraform/aegis-hub/secrets.tf` — Slack token and signing secret management

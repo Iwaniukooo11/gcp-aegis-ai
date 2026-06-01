@@ -1,7 +1,7 @@
 # Query Processor — full specification and contracts
 
-Document version: requirements triage (2026-05).  
-Replaces the M1 **Metrics Service** role; Terraform may still use service name `aegis-metrics-service` until renamed.
+Document version: requirements triage (2026-05).
+Implements the role originally called **Metrics Service** in the M1 plan. The deployed Cloud Run service is `aegis-query-processor`.
 
 ---
 
@@ -67,14 +67,14 @@ Slack UX is owned by Slack Gateway. Query Processor exposes **two REST operation
 
 ## 3. HTTP API (Slack Gateway → Query Processor)
 
-Base URL: Cloud Run service URI (today: `aegis-metrics-service`; env on Gateway: `QUERY_PROCESSOR_URL`).
+Base URL: Cloud Run service URI for `aegis-query-processor`; env on Gateway: `QUERY_PROCESSOR_URL`.
 
 All paths prefixed with `/v1/`.  
 **Content-Type:** `application/json` for bodies and responses.
 
 ### 3.1 Authentication and transport
 
-- **Caller:** Slack Gateway (same Hub service account family: `aegis-bot-sa`).
+- **Caller:** Slack Gateway service account `aegis-slack-gateway-sa`.
 - **Mechanism:** `Authorization: Bearer <Google OIDC identity token>` with audience = Query Processor Cloud Run URL.
 - **IAM:** `roles/run.invoker` granted to the bot SA on the Query Processor service (see `terraform/aegis-hub/cloudrun.tf`).
 - **Ingress:** Cloud Run accepts traffic per current Terraform (`INGRESS_TRAFFIC_ALL`); security relies on token + invoker, not public anonymous use for business endpoints.
@@ -636,7 +636,7 @@ Slack secrets are **not** on Query Processor.
 
 - **Latency:** Cross-project Monitoring + 3× Gemini may exceed Slack’s 3s window; Gateway must ack fast and post `slack_text` asynchronously when used from Events API.
 - **Idempotency:** Retried `POST .../query` with same body may duplicate user turns; acceptable for MVP or dedupe by `X-Request-Id` later.
-- **Rename:** Align Cloud Run service name, image var, and `QUERY_PROCESSOR_URL` in Terraform when implementing code under `aegis-hub-code/query-processor/`.
+- **Service name:** Terraform, Cloud Run, and Gateway configuration now use `aegis-query-processor` via `QUERY_PROCESSOR_URL`.
 
 ---
 
@@ -648,14 +648,14 @@ Slack secrets are **not** on Query Processor.
 | Max `text` length | Suggest 4000 |
 | Degraded reply when Monitoring partial failure | 200 with `metrics_fetched: false` vs 503 |
 | Persist Gemini #2 JSON vs only final `slack_text` in Firestore | Team choice |
-| Exact Monitoring MQL per `MetricFetchPlan.type` | GKE Autopilot demo alignment |
+| Exact Monitoring MQL per `MetricFetchPlan.type` | GKE demo alignment |
 | Add `slack_text` to latest-incidents response | Currently JSON only; Gateway formats |
 
 ---
 
 ## 15. Related documents
 
-- `.llm_context/Aegis_AI_M1_Checkpoint_with_Firebase.md` — original Metrics Service / API (partially superseded)  
+- `.llm_context/Aegis_AI_plan.pdf` — original Metrics Service / API plan (partially superseded)
 - `AGENTS.md` — architecture pivot (Query Processor, thin Gateway)  
 - `terraform/aegis-hub/bigquery.tf` — incidents table schema  
 - `terraform/aegis-hub/cloudrun.tf` — Cloud Run wiring  

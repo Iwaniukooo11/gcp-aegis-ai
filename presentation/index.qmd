@@ -1,5 +1,5 @@
 ---
-pagetitle: "Aegis AI Project Plan"
+pagetitle: "Aegis AI Project Demo"
 html-math-method: plain
 format:
   revealjs:
@@ -24,7 +24,7 @@ format:
 ## Aegis AI {.hero-slide .hide-title footer=false}
 
 <div class="hero-lockup">
-<p class="eyebrow">M1 plan checkpoint | Google Cloud Platform</p>
+<p class="eyebrow">Final implementation | Google Cloud Platform</p>
 <h1>Aegis AI</h1>
 <p class="hero-subtitle">A serverless, cross-project ChatOps/SRE bot that turns client-side error logs into actionable Slack incident context.</p>
 <div class="hero-pills"><span>Cloud Run</span><span>Pub/Sub</span><span>BigQuery</span><span>Firestore</span><span>Vertex AI Gemini</span></div>
@@ -66,7 +66,7 @@ At-least-once processing, deduplication, storage, SLOs, and security.
 
 <h3>Demo Plan</h3>
 
-Trigger a failure, receive an alert, and ask the bot for service status.
+Trigger a checkout failure, receive an alert, and ask the bot about the incident.
 :::
 ::::
 
@@ -159,7 +159,7 @@ The main design idea is independence. The monitored client can fail aggressively
 - Five-nines availability.
 - Full raw-log retention.
 - Highly available mock client GKE environment.
-- Full incident remediation automation in M1.
+- Full incident remediation automation.
 - Unlimited AI calls or uncontrolled cloud spend.
 :::
 ::::
@@ -184,7 +184,7 @@ Slack Gateway
 Incident Analyzer
 :::
 ::: {.service-chip}
-Metrics Service
+Query Processor
 :::
 ::: {.service-chip}
 BigQuery incidents
@@ -211,13 +211,13 @@ Client Project
 
 :::: {.service-grid}
 ::: {.service-chip}
-GKE Autopilot
+GKE Standard
 :::
 ::: {.service-chip}
 Mock microservices
 :::
 ::: {.service-chip}
-Chaos endpoints
+Controlled failure endpoints
 :::
 ::: {.service-chip}
 Cloud Logging sink
@@ -295,23 +295,22 @@ Explain that Pub/Sub acknowledgment alone is not enough. Success is determined b
 :::: {.columns .vcenter}
 ::: {.column width="44%"}
 <div class="command-card">
-  <p class="label">Minimum command</p>
-  <code>/aegis status java-api</code>
-  <p class="label second">Optional commands</p>
-  <code>/aegis incidents latest</code>
-  <code>/aegis explain INC-2026-00041</code>
-  <code>@Aegis what changed?</code>
+  <p class="label">Latest incidents</p>
+  <code>/aegis-latest-incidents 5</code>
+  <p class="label second">Incident follow-up</p>
+  <code>@Aegis AI INC-2026-000041 what happened?</code>
+  <code>@Aegis AI INC-2026-000041 were CPU or memory high?</code>
 </div>
 :::
 
 ::: {.column width="56%"}
 <div class="slack-mock">
-  <div class="slack-header">Aegis AI status for <strong>java-api</strong></div>
-  <div class="slack-row"><span>Observed status</span><strong class="status degraded">degraded</strong></div>
-  <div class="slack-row"><span>Recent restarts</span><strong>1 pod</strong></div>
-  <div class="slack-row"><span>Memory</span><strong class="warn">high</strong></div>
-  <div class="slack-row"><span>Last error</span><strong>OutOfMemoryError, 4 min ago</strong></div>
-  <div class="slack-footer">Suggested action: inspect memory limits and recent traffic.</div>
+  <div class="slack-header">Aegis AI incident <strong>INC-2026-000041</strong></div>
+  <div class="slack-row"><span>Service</span><strong>python-api checkout</strong></div>
+  <div class="slack-row"><span>Cause signal</span><strong class="status degraded">java-api pricing timeout</strong></div>
+  <div class="slack-row"><span>CPU / Memory</span><strong>normal near incident time</strong></div>
+  <div class="slack-row"><span>Request</span><strong>GET /api/checkout -> 504</strong></div>
+  <div class="slack-footer">Suggested action: inspect pricing dependency latency and recent Java service changes.</div>
 </div>
 :::
 ::::
@@ -328,7 +327,7 @@ The Slack Gateway must acknowledge requests within 3 seconds. Longer work can co
 
 <h3>Slack Gateway</h3>
 
-Validates Slack signatures, handles slash commands and app mentions, manages Firestore conversation context, and formats replies.
+Validates Slack signatures, handles `/aegis-latest-incidents` and app mentions, acknowledges quickly, and posts replies.
 :::
 
 ::: {.service-card}
@@ -342,9 +341,9 @@ Receives Pub/Sub push events, decodes LogEntry payloads, deduplicates incidents,
 ::: {.service-card}
 [Private Cloud Run]{.label}
 
-<h3>Metrics Service</h3>
+<h3>Query Processor</h3>
 
-Uses read-only cross-project access to query Cloud Monitoring and Cloud Logging for current service health.
+Loads Firestore incident context, reads BigQuery latest incidents, queries Cloud Monitoring metrics, and asks Gemini for grounded explanations.
 :::
 ::::
 
@@ -359,8 +358,8 @@ This slide defends the microservice split. Each service has a different latency 
 | Surface | Shape | Responsibility |
 |---|---|---|
 | Slack user API | HTTPS Request URL | Slash commands, app mentions, fast acknowledgments |
-| Gateway -> Metrics | `GET /v1/projects/{projectId}/services/{serviceName}/status` | Synchronous service-health summary |
-| Gateway -> Incident query | `GET /v1/incidents/latest` and `GET /v1/incidents/{id}` | Recent incident lookup |
+| Gateway -> Query Processor | `POST /v1/incidents/{id}/query` | Incident follow-up answer |
+| Gateway -> Query Processor | `GET /v1/incidents/latest` | Recent incident lookup |
 | Client -> Hub ingestion | Cloud Logging sink -> Pub/Sub push | Asynchronous incident events |
 
 ::: {.formula-card}
@@ -442,7 +441,7 @@ First Slack alert within 120 seconds
 ::: {.slo-card}
 **95.0%**
 
-`/aegis status` final reply within 15 seconds
+App-mention follow-up reply within 15 seconds
 :::
 
 ::: {.slo-card}
@@ -455,7 +454,7 @@ At most one alert per idempotency key in 24 hours
 <p class="caption">The SLO scope is the Aegis Hub. The chaos-enabled Client Project is excluded.</p>
 
 ::: {.notes}
-Point out that these SLOs are measurable with Cloud Run metrics, structured logs, and incident timestamps. Supporting targets include AI enrichment coverage, DLQ rate, and Metrics Service success rate.
+Point out that these SLOs are measurable with Cloud Run metrics, structured logs, and incident timestamps. Supporting targets include AI enrichment coverage, DLQ rate, and Query Processor success rate.
 :::
 
 ## Reliability Mechanisms
@@ -476,8 +475,8 @@ Point out that these SLOs are measurable with Cloud Run metrics, structured logs
 
 - Idempotency key before Slack alerting.
 - Structured terminal status fields.
-- Firestore fallback to stateless mode if session storage is unavailable.
-- Optional `min_instance_count = 1` for the Slack Gateway during the demo.
+- Firestore session TTL and explicit terminal states.
+- Optional `min_instance_count = 1` for Hub Cloud Run services during the demo.
 - Budget alerts to avoid uncontrolled spending.
 :::
 ::::
@@ -492,7 +491,7 @@ This slide connects GCP managed behavior with application-level responsibility. 
 ::: {.security-main}
 <h3>Least privilege between projects</h3>
 
-The Hub service account gets read-only access to client metrics and logs. The client log sink gets publisher access only to the Hub ingestion topic.
+The Query Processor service account gets read-only access to client metrics. The client log sink gets publisher access only to the Hub ingestion topic.
 :::
 
 :::: {.security-controls}
@@ -544,17 +543,17 @@ Security is central to the cloud architecture grade: cross-project IAM is explic
 The point is not to overbuild. The architecture uses scalable primitives, but the semester implementation stays within a limited university budget.
 :::
 
-## Planned Demo Scenario
+## Live Demo Scenario
 
 <div class="demo-timeline">
   <div><span>1</span><p>Deploy Hub services and the mock Client Project.</p></div>
-  <div><span>2</span><p>Trigger a Java service failure through a chaos endpoint.</p></div>
-  <div><span>3</span><p>Cloud Logging captures the error and routes it to Pub/Sub.</p></div>
+  <div><span>2</span><p>Enable a controlled pricing latency window in java-api.</p></div>
+  <div><span>3</span><p>Call python-api checkout and receive HTTP 504.</p></div>
   <div><span>4</span><p>Incident Analyzer normalizes and deduplicates the event.</p></div>
-  <div><span>5</span><p>BigQuery stores a sanitized incident record.</p></div>
-  <div><span>6</span><p>Slack receives a critical alert, optionally enriched by Gemini.</p></div>
-  <div><span>7</span><p>User runs `/aegis status java-api`.</p></div>
-  <div><span>8</span><p>Metrics Service returns health, recent error context, and suggested action.</p></div>
+  <div><span>5</span><p>Firestore and BigQuery store incident context and lifecycle events.</p></div>
+  <div><span>6</span><p>Slack receives a realistic checkout failure alert.</p></div>
+  <div><span>7</span><p>User runs `/aegis-latest-incidents 5`.</p></div>
+  <div><span>8</span><p>User asks `@Aegis AI INC-... what happened and were CPU or memory high?`.</p></div>
 </div>
 
 ::: {.notes}
@@ -569,7 +568,7 @@ This slide should make the final presentation feel concrete. The demo is a seque
 
 <h3>Client environment</h3>
 
-GKE Autopilot, mock app, chaos endpoints, Cloud Logging sink.
+GKE Standard, mock checkout/pricing app, controlled failure endpoints, Cloud Logging sink.
 :::
 
 ::: {.team-card}
@@ -593,7 +592,7 @@ Slack Gateway, Block Kit messages, Gemini prompts, command design.
 
 <h3>Metrics and security</h3>
 
-Cloud Monitoring queries, cross-project IAM, Metrics Service, security checks.
+Cloud Monitoring queries, cross-project IAM, Query Processor, security checks.
 :::
 ::::
 
@@ -619,7 +618,7 @@ At-least-once ingestion, deduplication, durable incident storage, and measurable
 ::: {}
 <h3>Useful operator workflow</h3>
 
-Slack alerts, status commands, recent context, and optional AI explanations.
+Slack alerts, latest incidents, incident threads, real metrics, and AI-assisted explanations.
 :::
 ::::
 

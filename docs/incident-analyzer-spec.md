@@ -806,7 +806,7 @@ These are still implementation choices, not unresolved product rules.
 
 - `AGENTS.md` — newer architecture and service ownership
 - `docs/query-processor-spec.md` — downstream session and query flow
-- `.llm_context/Aegis_AI_M1_Checkpoint_with_Firebase.md` — original project document
+- `.llm_context/Aegis_AI_plan.pdf` — original project document
 - `terraform/aegis-hub/pubsub.tf` — Pub/Sub push subscription wiring
 - `terraform/aegis-hub/bigquery.tf` — current BigQuery schema
 - `terraform/aegis-hub/cloudrun.tf` — current Cloud Run env wiring
