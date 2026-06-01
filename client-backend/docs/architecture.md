@@ -157,7 +157,7 @@ Avoid random always-on failures, public chaos endpoints, OOM loops, and repeated
 crash loops. Resource pressure and burst scenarios must enforce bounded limits
 from configuration.
 
-Prefer `/admin/failures/*` endpoints in demo docs and professor presentation.
+Prefer `/admin/failures/*` endpoints in demo docs and live presentations.
 The older `/chaos/*` endpoints remain as compatibility and fallback smoke-test
 routes.
 

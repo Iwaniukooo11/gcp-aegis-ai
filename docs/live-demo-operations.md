@@ -12,7 +12,7 @@ This is the runbook for turning Aegis AI on, proving it works, running a live in
 
 ## Before Demo Day
 
-Run this at least one day before the professor demo.
+Run this at least one day before the live demo.
 
 ```bash
 gcloud auth login
@@ -38,7 +38,7 @@ Build and deploy all Hub Cloud Run services:
 PROJECT=aegis-hub-2137 REGION=europe-central2 bash aegis-hub-code/deploy.sh
 ```
 
-Keep Hub Cloud Run warm for the professor demo:
+Keep Hub Cloud Run warm for the live demo:
 
 ```bash
 cd terraform/aegis-hub
@@ -164,17 +164,17 @@ Check Slack:
 
 The latest incidents list should show only realistic incident signals. Older
 `/chaos/*`, startup, INFO, and success request rows are not part of the
-professor-facing list.
+live-demo list.
 
 ## Live Demo Flow
 
 See [Client Incident Management](client-incident-management.md) for the
 incident catalog, frequency policy, and expected Aegis behavior.
-For the recommended professor presentation, including the multi-incident
+For the recommended live presentation, including the multi-incident
 sequence, verification screens, and fallback path, use
-[Professor Demo Plan](professor-demo-plan.md).
+[Live Demo Plan](live-demo-plan.md).
 
-This is the primary professor demo. It simulates a real customer-facing outage:
+This is the primary live demo. It simulates a real customer-facing outage:
 checkout depends on the internal pricing service, pricing becomes slow, and
 checkout times out.
 
@@ -290,7 +290,7 @@ Optional pricing-unavailable demo:
 curl -i -X POST "http://localhost:8080/admin/failures/pricing-unavailable?seconds=60"
 curl -i \
   -H "X-Correlation-ID: demo-downstream-001" \
-  -H "X-Demo-Run-ID: professor-demo-final" \
+  -H "X-Demo-Run-ID: live-demo-final" \
   "http://localhost:8000/api/checkout"
 ```
 
@@ -304,7 +304,7 @@ Equivalent scripted flow:
 This produces a realistic HTTP 502 checkout incident. It may also produce a
 separate `java-api` pricing incident because the upstream service itself returns
 HTTP 503. That is acceptable when the row is marked `DEPENDENCY_SIGNAL`.
-For a clean professor demo, trigger this through checkout only. A separate
+For a clean live demo, trigger this through checkout only. A separate
 direct `java-api /api/pricing` call under the same failure window creates an
 additional dependency alert.
 
@@ -411,7 +411,7 @@ incident timestamp/context, deterministic CPU and memory facts, a clear
 statement when CPU/RAM do not support resource exhaustion, and scenario-specific
 next actions.
 
-Do not inject signed synthetic `/slack/events` payloads into the professor demo
+Do not inject signed synthetic `/slack/events` payloads into the live demo
 thread. Directly posting a fabricated Events API request bypasses a visible
 Slack user message and can make it look as if the bot replied twice. Use a real
 Slack message for user-facing validation, or use a separate validation channel.

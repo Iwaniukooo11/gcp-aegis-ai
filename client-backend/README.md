@@ -138,7 +138,7 @@ Run smoke checks:
 ```
 
 See [Client Workload Deployment](../docs/client-workload-deployment.md) for the full build, deploy, incident trigger, and teardown procedure.
-See [Client Incident Management](../docs/client-incident-management.md) for the incident catalog and professor demo flow.
+See [Client Incident Management](../docs/client-incident-management.md) for the incident catalog and live demo flow.
 
 ## Local Contract
 

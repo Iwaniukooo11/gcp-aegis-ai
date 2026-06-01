@@ -80,7 +80,7 @@ Important implementation decisions:
 - Query Processor handles app mentions and `/aegis-latest-incidents`.
 - Query Processor uses Firestore session context, BigQuery views, Cloud
   Monitoring metrics, and Vertex AI Gemini.
-- The professor demo uses deterministic checkout/pricing incidents through
+- The live demo uses deterministic checkout/pricing incidents through
   `/admin/failures/*`, not random automatic chaos.
 
 ## Repository Structure

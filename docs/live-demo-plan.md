@@ -1,7 +1,7 @@
-# Professor Demo Plan
+# Live Demo Plan
 
 This is the recommended final presentation flow for Aegis AI. It keeps the demo
-deterministic, business-oriented, and easy to verify in front of the professor.
+deterministic, business-oriented, and easy to verify in a live setting.
 
 ## Story
 
@@ -68,7 +68,7 @@ kubectl -n aegis-demo port-forward svc/java-api 8080:8080
 Set one shared demo run id:
 
 ```bash
-export DEMO_RUN_ID="professor-live-$(date +%Y%m%d-%H%M%S)"
+export DEMO_RUN_ID="live-demo-$(date +%Y%m%d-%H%M%S)"
 export PYTHON_API_URL="http://localhost:8000"
 export JAVA_API_URL="http://localhost:8080"
 ```
@@ -184,7 +184,7 @@ In Slack:
 
 Expected result: the fresh realistic incidents appear at the top. Startup logs,
 INFO lines, successful requests, and old `/chaos/*` smoke tests should not be
-shown in the professor-facing list.
+shown in the live-demo list.
 
 ### 6. Show Persistence And Analytics
 
@@ -306,5 +306,5 @@ Validated:
 
 The rehearsal also found one choreography detail: calling `java-api` directly
 under `pricing-unavailable` and then calling checkout creates an extra Java
-dependency alert. The professor flow above avoids that by triggering the
+dependency alert. The live flow above avoids that by triggering the
 pricing-unavailable scenario through checkout only.

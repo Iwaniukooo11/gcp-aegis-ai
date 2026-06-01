@@ -213,7 +213,7 @@ LIMIT @limit
       "upstream_service": "java-api",
       "path": "/api/checkout",
       "status_code": 504,
-      "demo_run_id": "professor-demo-final",
+      "demo_run_id": "live-demo-final",
       "ai_summary": "Optional one-line from analyzer"
     }
   ]
@@ -549,6 +549,7 @@ Firestore `slack_event_receipts` documents for Slack Events API idempotency.
 - **Deterministic facts:** Slack responses prepend deterministic CPU/memory/restart facts computed from Cloud Monitoring before Gemini-written explanation text whenever metrics were fetched, including general questions where the metric planner chose resource checks. Gemini must not invent or format metric values.
 - **Resource-pressure guardrail:** when CPU and memory metrics are normal, Query Processor adds a deterministic statement that the data does not support CPU or memory exhaustion as the primary cause and removes Gemini root-cause candidates contradicted by those metrics.
 - **Remediation guidance:** if the question asks how to fix or mitigate an incident, Query Processor appends deterministic scenario-specific next actions after the analysis. Gemini can explain, but the main operational checklist comes from the known incident scenario and context.
+- **Off-topic guardrail:** clearly unrelated prompts return a deterministic scope reminder without Gemini or Monitoring. The classifier must stay conservative: vague operational questions still flow through normal incident analysis.
 - **Memory units:** memory used bytes/MiB is the primary memory fact. If the planner requests `memory_limit_utilization`, Query Processor also fetches `memory_utilization`. Bare `0.0%` memory-limit readings are suppressed because they are misleading in GKE while used-byte samples exist.
 - **Monitoring unavailable:** if Monitoring returns `403`, the response must say cross-project Monitoring access is unavailable and client-agent Terraform/IAM must be restored.
 - **Data retention:** Use provider defaults; do not duplicate time series in Hub storage.
@@ -572,7 +573,8 @@ For app-mention follow-ups, Firestore remains the full conversation store.
 BigQuery `incident_events.details_json` deliberately stores audit metadata
 instead of raw question text: `question_length`, primary `question_intent`,
 all `question_intents`, `metrics_fetched`, Monitoring degradation flags, failed
-metric names, and processing latency. This keeps BigQuery useful for reporting
+metric names, off-topic classification, and processing latency. This keeps
+BigQuery useful for reporting
 while avoiding duplicating Slack conversation text outside Firestore.
 
 Firestore `messages[]` entries appended by Query Processor include

@@ -1,9 +1,16 @@
 """Deterministic incident context helpers for Query Processor Slack replies."""
 
 from datetime import datetime, timezone
+import unicodedata
 from zoneinfo import ZoneInfo
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
+
+
+def _normalize_question_text(question: str) -> str:
+    """Lowercase and strip accents so simple intent checks work for Polish text."""
+    normalized = unicodedata.normalize("NFKD", question)
+    return normalized.encode("ascii", "ignore").decode("ascii").lower()
 
 
 def _parse_timestamp(raw: object) -> datetime | None:
@@ -63,6 +70,8 @@ def build_incident_context(session: dict) -> dict:
 def classify_question_intent(question: str) -> str:
     """Classify question intent before invoking Gemini."""
     intents = classify_question_intents(question)
+    if intents["is_off_topic"]:
+        return "off_topic"
     if intents["wants_metrics"]:
         return "metrics"
     if intents["wants_fix"]:
@@ -78,16 +87,51 @@ def classify_question_intent(question: str) -> str:
 
 def classify_question_intents(question: str) -> dict:
     """Return all user intents present in a Slack question."""
-    q = question.lower()
+    q = _normalize_question_text(question)
     wants_metrics = any(
         term in q
-        for term in ("cpu", "memory", "mem", "metric", "resource", "restart", "utilization")
+        for term in (
+            "cpu",
+            "memory",
+            "mem",
+            "metric",
+            "metrics",
+            "resource",
+            "resources",
+            "restart",
+            "utilization",
+            "ram",
+            "pamiec",
+            "metryk",
+            "zasob",
+        )
     )
     wants_time = any(
-        term in q for term in ("what time", "exact time", "timestamp", "when did", "when was")
+        term in q
+        for term in (
+            "what time",
+            "exact time",
+            "timestamp",
+            "when did",
+            "when was",
+            "kiedy",
+            "czas",
+            "godzin",
+        )
     ) or ("when" in q and any(term in q for term in ("happen", "occur", "start", "incident")))
     wants_context = any(
-        term in q for term in ("context", "details", "what do you know", "which pod", "correlation")
+        term in q
+        for term in (
+            "context",
+            "details",
+            "what do you know",
+            "which pod",
+            "correlation",
+            "kontekst",
+            "szczegol",
+            "ktory pod",
+            "korelac",
+        )
     )
     wants_fix = any(
         term in q
@@ -105,6 +149,14 @@ def classify_question_intents(question: str) -> dict:
             "recover",
             "repair",
             "what should i check",
+            "rollback",
+            "roll back",
+            "jak naprawic",
+            "co zrobic",
+            "napraw",
+            "wycofac",
+            "zrestartowac",
+            "skalowac",
         )
     )
     wants_cause = any(
@@ -118,23 +170,59 @@ def classify_question_intents(question: str) -> dict:
             "happening",
             "explain",
             "analysis",
+            "dlaczego",
+            "czemu",
+            "przyczyn",
+            "co sie stalo",
+            "awaria",
+            "blad",
         )
     )
+    is_off_topic = _is_clearly_off_topic(q)
+    if is_off_topic:
+        wants_metrics = False
+        wants_time = False
+        wants_context = False
+        wants_fix = False
+        wants_cause = False
     if not any((wants_metrics, wants_time, wants_context, wants_fix, wants_cause)):
-        wants_cause = True
+        wants_cause = not is_off_topic
     return {
         "wants_metrics": wants_metrics,
         "wants_time": wants_time,
         "wants_context": wants_context,
         "wants_fix": wants_fix,
         "wants_cause": wants_cause,
+        "is_off_topic": is_off_topic,
     }
+
+
+def _is_clearly_off_topic(normalized_question: str) -> bool:
+    """Return true only for obvious non-incident prompts.
+
+    Unknown operational questions should continue through the incident-analysis
+    path. This guard is intentionally narrow to avoid hiding real SRE questions.
+    """
+    off_topic_markers = (
+        "ekstraklas",
+        "kto wygra",
+        "wygra sezon",
+        "who will win",
+        "nastepny sezon",
+        "nadchodzacy sezon",
+        "next season",
+        "wielblad",
+        "camel",
+        "camels",
+    )
+    return any(marker in normalized_question for marker in off_topic_markers)
 
 
 def intent_labels(intents: dict) -> list[str]:
     """Return stable labels for audit events."""
     labels = []
     for label, enabled in (
+        ("off_topic", intents.get("is_off_topic")),
         ("time", intents.get("wants_time")),
         ("metrics", intents.get("wants_metrics")),
         ("context", intents.get("wants_context")),
@@ -185,6 +273,18 @@ def format_context_answer(context: dict) -> str:
     if context.get("error_type"):
         lines.append(f"*Error type:* `{context['error_type']}`")
     return "\n".join(lines)
+
+
+def format_off_topic_answer(context: dict) -> str:
+    """Keep unrelated Slack prompts inside the incident-assistant boundary."""
+    return "\n".join(
+        [
+            format_context_block(context),
+            "",
+            "I can answer questions about this incident only: impact, root cause, metrics, timestamp, and next actions.",
+            "Please ask an incident-related follow-up, for example: `what was resource usage and how do we fix this?`",
+        ]
+    )
 
 
 def format_degraded_monitoring_answer(context: dict, reason: str) -> str:
