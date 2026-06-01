@@ -1,0 +1,208 @@
+# End-to-End Validation - 2026-06-01
+
+## Scope
+
+Validation run after turning the client infrastructure back on.
+
+- Hub project: `aegis-hub-2137`
+- Client project: `aegis-client-420`
+- Cluster: `mock-gke-standard`
+- Namespace: `aegis-demo`
+- Demo run ID: `validation-e2e-20260601-111422`
+- Client image tag: `validation-20260601-111047`
+- Query Processor revision after hardening: `aegis-query-processor-00017-jv8`
+
+## Infrastructure State
+
+Client Terraform was applied successfully.
+
+- GKE cluster status: `RUNNING`
+- Node pool: `mock-gke-primary-pool`
+- Node shape: one `e2-medium` spot node, `20GiB` `pd-standard`
+- GKE logging: `SYSTEM_COMPONENTS`, `WORKLOADS`
+- GKE monitoring: `SYSTEM_COMPONENTS`, `POD`, `DEPLOYMENT`, `CADVISOR`,
+  `KUBELET`, and related components enabled
+- Log sink: `aegis-error-log-sink`
+- Log sink destination: `projects/aegis-hub-2137/topics/aegis-incoming-logs`
+- Query Processor has `roles/monitoring.viewer` on `aegis-client-420`
+- Hub Cloud Run services are warm with `minScale=1`
+
+Client workloads were deployed and smoke-tested.
+
+- `java-api`: `1/1 Running`, zero restarts
+- `python-api`: `1/1 Running`, zero restarts
+- Normal checkout returned HTTP 200 before incidents were triggered
+- After validation, demo failure switches were reset on both services
+
+## Incidents Produced
+
+| Incident | Service | Scenario | Scope | HTTP | Result |
+| --- | --- | --- | --- | --- | --- |
+| `INC-2026-691844` | `python-api` | `PYTHON_DOWNSTREAM_TIMEOUT` | `CUSTOMER_IMPACT` | 504 | Success |
+| `INC-2026-391978` | `java-api` | `JAVA_PRICING_5XX` | `DEPENDENCY_SIGNAL` | 503 | Success |
+| `INC-2026-693914` | `python-api` | `PYTHON_DOWNSTREAM_5XX` | `CUSTOMER_IMPACT` | 502 | Success |
+| `INC-2026-520885` | `python-api` | `PYTHON_DOWNSTREAM_CONTRACT_REGRESSION` | `CUSTOMER_IMPACT` | 502 | Success |
+| `INC-2026-631047` | `python-api` | `PYTHON_CHECKOUT_CALCULATION_BUG` | `CUSTOMER_IMPACT` | 500 | Success |
+
+The pricing-unavailable scenario correctly produced two signals with the same
+correlation ID:
+
+- `java-api` dependency signal: pricing endpoint returned HTTP 503
+- `python-api` customer-impact signal: checkout returned HTTP 502 because
+  pricing returned HTTP 503
+
+This is expected and useful for the professor demo because it shows both
+dependency-level and customer-facing incident handling.
+
+## Persistence Checks
+
+BigQuery `incidents_current_v` contained all five incidents with:
+
+- `terminal_status = SUCCESS`
+- populated `slack_channel`
+- populated `slack_message_ts`
+- populated `created_at`, `first_alert_sent_at`, and
+  `processing_completed_at`
+- correct `scenario`, `incident_scope`, `correlation_id`, and `demo_run_id`
+
+BigQuery `incident_events` contained lifecycle events for each incident:
+
+- `RECEIVED`
+- `ANALYZED`
+- `SESSION_CREATED`
+- `SLACK_ALERT_SENT`
+- `BIGQUERY_PERSISTED`
+- `COMPLETED`
+
+Firestore `sessions/{incident_id}` existed for each incident and contained:
+
+- `client_project_id`
+- `service_name`
+- `cluster_name`
+- `namespace`
+- `pod_name`
+- `scenario`
+- `incident_scope`
+- `correlation_id`
+- `demo_run_id`
+- `error_type`
+- `short_message`
+- `log_timestamp`
+- HTTP method/path/status context
+- seeded `messages[]`
+
+After Slack follow-up questions, Firestore appended user/model turns with
+`created_at`, and BigQuery appended `USER_QUERY_RECEIVED` and
+`USER_QUERY_ANSWERED` audit events.
+
+## Slack Behavior
+
+Slack alert text was realistic and scenario-specific.
+
+- Timeout alert described customer checkout failure caused by java-api pricing
+  timeout.
+- Pricing 503 alert described java-api dependency failure and suggested checking
+  pricing backend health.
+- Contract regression alert described malformed pricing response and suggested
+  checking response contract/schema changes.
+- Calculation bug alert described python-api checkout calculation failure.
+
+No validation alert described the realistic scenarios as intentional chaos.
+
+The `/aegis-latest-incidents 5` path was tested through Slack Gateway. It
+returned the five fresh validation incidents, including the Java
+`DEPENDENCY_SIGNAL`, and did not show older dirty startup or `/chaos/*` data in
+the professor-facing top five.
+
+## Bot Follow-Up Checks
+
+Follow-up questions were sent through the real Slack Events API path.
+
+`INC-2026-691844`:
+
+- Question: `what happened and show cpu and memory around the incident`
+- Bot included deterministic incident context.
+- Bot reported real Cloud Monitoring metrics:
+  - CPU near incident time: about `10.0%` of container CPU limit
+  - Memory near incident time: about `55.4 MiB`
+- Bot correctly treated resource usage as evidence against python-api resource
+  exhaustion.
+
+`INC-2026-391978`:
+
+- Question: `is this related to checkout failures and what should I inspect?`
+- First answer exposed a UX bug: Gemini surfaced `Mem: 0.0% of container memory
+  limit`.
+- Query Processor was hardened so general metric-backed answers now prepend
+  deterministic metric facts and suppress bare `0.0%` memory-limit readings.
+- Retest result:
+  - CPU near incident time: about `1.19%` of container CPU limit
+  - Memory near incident time: about `124.7 MiB`
+  - No `0.0%` memory-limit wording
+  - Root-cause text focused on pricing backend HTTP 503 / connectivity
+
+`INC-2026-631047`:
+
+- Question: `what exact time did the incident happen?`
+- Bot answered deterministically from Firestore:
+  - `2026-06-01 09:14:49 UTC`
+  - `2026-06-01 11:14:49 CEST`
+- No Gemini hallucination or "timestamp needed" fallback appeared.
+
+## Cloud Monitoring Check
+
+Raw Monitoring API returned live GKE metrics for the incident pods.
+
+- `python-api` memory used around incident time: about `58 MiB`
+- `java-api` memory used around incident time: about `131 MiB`
+- `python-api` CPU limit utilization around incident time: about `10%`
+- `java-api` CPU limit utilization around incident time: about `30%` on the raw
+  current sample and about `1.19%` near the pricing 503 incident timestamp used
+  by Query Processor
+
+`kubectl top pods` also showed sane current values:
+
+- `java-api`: about `4m` CPU, `127Mi` memory
+- `python-api`: about `2m` CPU, `55Mi` memory
+
+## Analytics Checks
+
+`incident_demo_report_v` showed one row per validation scenario.
+
+- Five incidents
+- Five Slack alerts
+- Average alert latency between about `2.7s` and `7.1s` per scenario
+- Average processing latency between about `1.1s` and `1.9s` per scenario
+
+`incident_slo_report_v` for `2026-06-01` showed:
+
+- `total_incidents = 5`
+- `successful_incidents = 5`
+- `processing_success_rate = 1.0`
+- `slack_alert_success_rate = 1.0`
+- `p95_alert_latency_ms = 7081`
+- `p95_processing_latency_ms = 1912`
+
+## Operational Health
+
+- Pub/Sub dead-letter subscription returned no messages.
+- Hub Cloud Run logs had no `ERROR` entries for the validation window.
+- Terraform Hub plan returned no changes after manual Query Processor deploy
+  reconciliation.
+- Terraform client-agent plan returned no changes.
+- Client demo failure toggles were reset after the run.
+
+## Conclusion
+
+The live validation confirms the complete incident path works:
+
+GKE workload error log -> Cloud Logging sink -> Hub Pub/Sub -> Incident Analyzer
+-> Firestore session -> BigQuery incident lifecycle -> Slack alert -> Slack
+follow-up -> Query Processor -> Cloud Monitoring metrics -> Firestore/BigQuery
+query audit.
+
+The only bug found during validation was metric wording in a general Java
+follow-up. It was fixed and retested successfully.
+
+Client infra is currently on. Turn it off with the documented runbook when not
+actively working to avoid burning credits.
