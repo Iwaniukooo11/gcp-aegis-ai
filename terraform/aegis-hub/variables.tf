@@ -105,18 +105,8 @@ variable "incident_analyzer_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
-variable "metrics_service_image" {
-  description = "Deprecated compatibility image for the former Metrics service. Use query_processor_image instead."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/hello"
-}
-
 variable "query_processor_image" {
   description = "Docker image for the Query Processor service"
   type        = string
-  default     = null
-}
-
-locals {
-  query_processor_image = coalesce(var.query_processor_image, var.metrics_service_image)
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }

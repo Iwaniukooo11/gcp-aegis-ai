@@ -121,7 +121,7 @@ async def _handle_mention(
             channel=channel,
             text=(
                 "Could not find an incident ID in your message. "
-                "Use format: `@Aegis INC-YYYY-NNNNNN your question`."
+                "Use format: `@Aegis AI INC-YYYY-NNNNNN your question`."
             ),
             thread_ts=thread_ts,
         )
@@ -132,7 +132,7 @@ async def _handle_mention(
             channel=channel,
             text=(
                 f"Please include a question after *{incident_id}* "
-                f"(example: `@Aegis {incident_id} what caused this error?`)."
+                f"(example: `@Aegis AI {incident_id} what caused this error?`)."
             ),
             thread_ts=thread_ts,
         )

@@ -65,7 +65,7 @@ Users interact with Aegis AI through **app mentions** (incident troubleshooting)
 **Slack user action:**
 
 ```
-@aegis-bot INC-2026-000041 why is memory high
+@Aegis AI INC-2026-000041 why is memory high
 ```
 
 **Gateway responsibility:**
@@ -435,7 +435,7 @@ App mentions must **not** trigger latest incidents; use slash command **`/aegis-
 **Output (Slack message):**
 
 ```
-📋 Latest incidents (1 total):
+Latest incidents (1 total):
 
 1. INC-2026-000041 | java-api | OutOfMemoryError | ERROR | Java heap space
 ```
@@ -453,12 +453,12 @@ App mentions must **not** trigger latest incidents; use slash command **`/aegis-
 | Query Processor error                                 | Slack user message                                                                                                                                 |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 404 `SESSION_NOT_FOUND`                               | Retry briefly; if still missing: "I do not have session context for `{incident_id}` yet. Check the incident ID or wait a few seconds after the alert." |
-| 400 `INVALID_REQUEST`                                 | "❌ Invalid request format. Usage: `@aegis-bot INC-XXXX-XXXXXX your question`"                                                                      |
-| 403 `PROJECT_NOT_ALLOWED`                             | "❌ Access denied to the specified project."                                                                                                        |
-| 502 `GEMINI_INVALID_PLAN` / `GEMINI_INVALID_RESPONSE` | "❌ AI analysis failed. Please try again."                                                                                                          |
-| 503 `DEPENDENCY_UNAVAILABLE`                          | "❌ Service temporarily unavailable. Please try again in a moment."                                                                                 |
-| 504 `PROCESSING_TIMEOUT`                              | "❌ Request timed out. Please try again."                                                                                                           |
-| Gateway app-mention parsing error                     | "❌ Invalid mention. Use `@aegis-bot INC-XXXX-XXXXXX your question` for incident queries, or `/aegis-latest-incidents [N]` for recent incidents." |
+| 400 `INVALID_REQUEST`                                 | "Invalid request format. Usage: `@Aegis AI INC-XXXX-XXXXXX your question`"                                                                      |
+| 403 `PROJECT_NOT_ALLOWED`                             | "Access denied to the specified project."                                                                                                        |
+| 502 `GEMINI_INVALID_PLAN` / `GEMINI_INVALID_RESPONSE` | "AI analysis failed. Please try again."                                                                                                          |
+| 503 `DEPENDENCY_UNAVAILABLE`                          | "Service temporarily unavailable. Please try again in a moment."                                                                                 |
+| 504 `PROCESSING_TIMEOUT`                              | "Request timed out. Please try again."                                                                                                           |
+| Gateway app-mention parsing error                     | "Invalid mention. Use `@Aegis AI INC-XXXX-XXXXXX your question` for incident queries, or `/aegis-latest-incidents [N]` for recent incidents." |
 
 
 ---
@@ -822,7 +822,7 @@ allows the service to scale to zero when idle.
 ### Flow 1: User asks incident question
 
 ```
-1. User in Slack: "@aegis-bot INC-2026-000041 why is memory spiking"
+1. User in Slack: "@Aegis AI INC-2026-000041 why is memory spiking"
 2. Slack → Gateway: POST /slack/events
    {
      "type": "event_callback",
@@ -874,7 +874,7 @@ allows the service to scale to zero when idle.
      "count": 5,
      "limit": 5
    }
-6. Gateway: Format JSON → "📋 Latest incidents (5 total):\n\n1. INC-2026-000041 | java-api | ..."
+6. Gateway: Format JSON → "Latest incidents (5 total):\n\n1. INC-2026-000041 | java-api | ..."
 7. Gateway → Slack: POST response_url (or chat.postMessage) with formatted text
 8. Done
 ```
@@ -887,7 +887,7 @@ allows the service to scale to zero when idle.
    Authorization: Bearer <oidc_token>
    {
      "incident_id": "INC-2026-000041",
-     "formatted_message": "🚨 New incident:\n**INC-2026-000041** | java-api | OOM\nReply: @aegis-bot INC-2026-000041 <question>",
+     "formatted_message": "New incident:\n**INC-2026-000041** | java-api | OOM\nReply: @Aegis AI INC-2026-000041 <question>",
      "fallback_text": "Incident INC-2026-000041 in mock-client-dev/java-api with severity ERROR was detected, but AI analysis is currently unavailable."
    }
 3. Gateway: Verify OIDC token; post to DEFAULT_SLACK_CHANNEL_ID
@@ -899,14 +899,14 @@ allows the service to scale to zero when idle.
 ### Flow 4: Query Processor returns 404 (session not found)
 
 ```
-1. User: "@aegis-bot INC-9999-999999 help"
+1. User: "@Aegis AI INC-9999-999999 help"
 2. Gateway → Query Processor: POST /v1/incidents/INC-9999-999999/query
 3. Query Processor → Gateway: 404 Not Found
    {
      "error_code": "SESSION_NOT_FOUND",
      "message": "No session found for incident INC-9999-999999"
    }
-4. Gateway: Map error → "❌ Incident INC-9999-999999 not found. Please check the incident ID."
+4. Gateway: Map error → "Incident INC-9999-999999 not found. Please check the incident ID."
 5. Gateway → Slack: POST chat.postMessage with error text
 6. Done
 ```

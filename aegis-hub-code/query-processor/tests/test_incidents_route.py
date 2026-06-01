@@ -53,6 +53,37 @@ class QueryIncidentRouteTests(unittest.TestCase):
             "PYTHON_CHECKOUT_CALCULATION_BUG",
         )
 
+    def test_resource_question_with_when_uses_metrics_path(self) -> None:
+        with (
+            patch.object(
+                incidents.vertex,
+                "plan_metrics",
+                return_value={
+                    "metrics": [{"type": "cpu_utilization"}, {"type": "memory_utilization"}],
+                    "window_minutes": 30,
+                    "rationale": "operator asked for resources",
+                },
+            ),
+            patch.object(
+                incidents.monitoring,
+                "execute_plan",
+                return_value={
+                    "kubernetes.io/container/cpu/limit_utilization": {
+                        "error": "403 Permission denied (or the resource may not exist)."
+                    },
+                    "kubernetes.io/container/memory/used_bytes": {
+                        "error": "403 Permission denied (or the resource may not exist)."
+                    },
+                },
+            ),
+            patch.object(incidents.vertex, "analyze_metrics", side_effect=AssertionError("no Gemini analysis")),
+        ):
+            result = self._run_query("what was resource usage when it happened?")
+
+        self.assertFalse(result["metrics_fetched"])
+        self.assertIn("*Metrics:*", result["slack_text"])
+        self.assertIn("Cloud Monitoring access to `aegis-client-420` is unavailable", result["slack_text"])
+
     def test_monitoring_permission_failure_returns_degraded_answer_without_gemini_analysis(self) -> None:
         event_details = []
 
