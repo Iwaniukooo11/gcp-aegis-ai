@@ -286,3 +286,62 @@ and Hub infrastructure is back to a no-drift Terraform plan.
 
 For cost control, turn the client infra off with the documented runbook when
 not actively working or rehearsing the demo.
+
+## Final Professor Rehearsal
+
+A final clean rehearsal was run on 2026-06-01 with demo run id
+`final-rehearsal-20260601-160618`.
+
+Fresh incidents produced:
+
+| Incident | Service | Scenario | Scope | Result |
+| --- | --- | --- | --- | --- |
+| `INC-2026-789930` | `python-api` | `PYTHON_DOWNSTREAM_TIMEOUT` | `CUSTOMER_IMPACT` | Success |
+| `INC-2026-959573` | `java-api` | `JAVA_PRICING_5XX` | `DEPENDENCY_SIGNAL` | Success |
+| `INC-2026-586988` | `java-api` | `JAVA_PRICING_5XX` | `DEPENDENCY_SIGNAL` | Success |
+| `INC-2026-102468` | `python-api` | `PYTHON_DOWNSTREAM_5XX` | `CUSTOMER_IMPACT` | Success |
+
+The first incident was the primary checkout-timeout demo. The remaining three
+came from a pricing-unavailable rehearsal where `java-api` was called directly
+once and then checkout was called. That proved both paths work, but it creates
+one more Java dependency alert than desired for a polished professor demo. The
+documented live plan now avoids the direct Java call and triggers
+pricing-unavailable through checkout only.
+
+Verified for the rehearsal:
+
+- Slack alerts were posted for all fresh incidents.
+- A visible Slack follow-up on `INC-2026-789930` asked for resource usage and
+  remediation. The bot replied once with incident context, UTC and
+  Europe/Warsaw timestamps, CPU near incident time (`0.36%` of container CPU
+  limit), memory near incident time (`55.8 MiB`), and next actions focused on
+  upstream pricing latency rather than resource exhaustion.
+- A visible Slack follow-up on `INC-2026-586988` returned Java context, CPU near
+  incident time (`0.29%` of container CPU limit), memory near incident time
+  (`152.0 MiB`), and next actions for pricing HTTP 503.
+- Firestore `sessions/{incident_id}` existed for each incident. Follow-up
+  threads appended user/model turns with `created_at`.
+- BigQuery `incidents_current_v` had `terminal_status = SUCCESS`,
+  `slack_channel`, `slack_message_ts`, `first_alert_sent_at`,
+  `processing_completed_at`, and latency fields for each incident.
+- BigQuery `incident_events` contained the expected lifecycle events:
+  `RECEIVED`, `ANALYZED`, `SESSION_CREATED`, `SLACK_ALERT_SENT`,
+  `BIGQUERY_PERSISTED`, and `COMPLETED`.
+- Query follow-ups appended `USER_QUERY_RECEIVED` and `USER_QUERY_ANSWERED`
+  events with intent details.
+- Raw Cloud Monitoring data for `INC-2026-789930` matched the bot's resource
+  facts around the incident timestamp.
+- Failure windows were reset after the rehearsal.
+- Hub Terraform plan returned no changes.
+
+`incident_slo_report_v` for 2026-06-01 after this rehearsal showed:
+
+- `total_incidents = 10`
+- `successful_incidents = 10`
+- `processing_success_rate = 1.0`
+- `slack_alert_success_rate = 1.0`
+- `p95_alert_latency_ms = 9648`
+- `p95_processing_latency_ms = 2661`
+
+The professor demo should use a fresh `DEMO_RUN_ID` and follow
+[Professor Demo Plan](professor-demo-plan.md), not older rehearsal threads.

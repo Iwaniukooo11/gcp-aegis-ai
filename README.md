@@ -93,7 +93,7 @@ flowchart TB
 
 | Component | Role | Main cloud services |
 | --- | --- | --- |
-| Slack Gateway | Public Slack ingress and egress. Verifies Slack signatures, acknowledges fast, forwards work to Query Processor, and posts alerts/replies. It has no Firestore, BigQuery, Monitoring, or Vertex AI access. | Cloud Run, Secret Manager |
+| Slack Gateway | Public Slack ingress and egress. Verifies Slack signatures, acknowledges fast, forwards work to Query Processor, posts alerts/replies, and writes short-lived Slack event receipts for idempotency. It has no incident-session, BigQuery, Monitoring, or Vertex AI access. | Cloud Run, Secret Manager, Firestore event receipts |
 | Incident Analyzer | Receives Pub/Sub push messages from the client log sink, normalizes incident logs, deduplicates retries, creates Firestore sessions, writes BigQuery records, and sends alert payloads to Slack Gateway. | Cloud Run, Pub/Sub, Firestore, BigQuery, Vertex AI |
 | Query Processor | Handles app-mention follow-ups and `/aegis-latest-incidents`. It loads Firestore context, reads BigQuery views, fetches Cloud Monitoring metrics, and formats Slack-ready answers. | Cloud Run, Firestore, BigQuery, Cloud Monitoring, Vertex AI |
 | Client backend | Mock monitored checkout system. `python-api` is the customer-facing checkout service. `java-api` is the pricing dependency. Failure windows are manual and deterministic for a clean live demo. | GKE Standard, Cloud Logging, Cloud Monitoring, Artifact Registry |
@@ -107,8 +107,9 @@ flowchart TB
   projects with explicit cross-project IAM.
 - **Serverless hub:** Cloud Run services handle Hub logic; Pub/Sub buffers
   incident delivery and supports retries and a dead-letter path.
-- **Least privilege:** Slack Gateway is intentionally thin. Only Query
-  Processor can read Monitoring/Firestore/BigQuery for user questions.
+- **Least privilege:** Slack Gateway is intentionally thin. It can store
+  short-lived Slack retry receipts, but only Query Processor can read incident
+  sessions, Monitoring, and BigQuery for user questions.
 - **Structured observability:** client services emit JSON logs with
   `incident_candidate`, `scenario`, `correlation_id`, `demo_run_id`, HTTP path,
   status, and upstream service fields.
@@ -238,6 +239,8 @@ For full start/stop, Slack, cleanup, and demo commands, use
   what changed from the original course plan and why.
 - [Live Demo Operations](docs/live-demo-operations.md) - turn the project on,
   run the professor demo, and turn it off.
+- [Professor Demo Plan](docs/professor-demo-plan.md) - recommended presentation
+  story, live incident sequence, verification screens, and fallback path.
 - [Client Incident Management](docs/client-incident-management.md) - realistic
   incident catalog and frequency policy.
 - [Client Workload Deployment](docs/client-workload-deployment.md) - build,

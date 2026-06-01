@@ -170,6 +170,9 @@ professor-facing list.
 
 See [Client Incident Management](client-incident-management.md) for the
 incident catalog, frequency policy, and expected Aegis behavior.
+For the recommended professor presentation, including the multi-incident
+sequence, verification screens, and fallback path, use
+[Professor Demo Plan](professor-demo-plan.md).
 
 This is the primary professor demo. It simulates a real customer-facing outage:
 checkout depends on the internal pricing service, pricing becomes slow, and
@@ -301,6 +304,9 @@ Equivalent scripted flow:
 This produces a realistic HTTP 502 checkout incident. It may also produce a
 separate `java-api` pricing incident because the upstream service itself returns
 HTTP 503. That is acceptable when the row is marked `DEPENDENCY_SIGNAL`.
+For a clean professor demo, trigger this through checkout only. A separate
+direct `java-api /api/pricing` call under the same failure window creates an
+additional dependency alert.
 
 Optional pricing-contract-regression demo:
 
