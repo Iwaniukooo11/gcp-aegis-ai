@@ -138,7 +138,7 @@ curl -fsS -X POST "http://localhost:8080/admin/failures/reset"
 ```
 
 See [Client Incident Management](client-incident-management.md) for the full
-incident catalog, frequency policy, and professor demo guidance.
+incident catalog, frequency policy, and live demo guidance.
 
 ## Stop Workloads
 
@@ -171,4 +171,4 @@ The client Log Router sink only exports logs from:
 
 The analyzer also applies the same candidate check before it creates receipts, calls Gemini, posts Slack, or writes BigQuery.
 
-Auto chaos is disabled in Kubernetes and local Compose by default. Demo incidents should be triggered manually with a known `X-Correlation-ID`; otherwise the log sink can create surprise incidents during the professor demo.
+Auto chaos is disabled in Kubernetes and local Compose by default. Demo incidents should be triggered manually with a known `X-Correlation-ID`; otherwise the log sink can create surprise incidents during the live demo.

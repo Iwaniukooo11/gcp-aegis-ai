@@ -196,6 +196,74 @@ class QueryIncidentRouteTests(unittest.TestCase):
         received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
         self.assertEqual(received_events[-1]["question_intents"], ["time", "metrics", "fix"])
 
+    def test_clear_off_topic_question_returns_boundary_without_gemini(self) -> None:
+        event_details = []
+
+        def capture_event(event_type, incident_id, session, details=None):
+            event_details.append((event_type, details or {}))
+
+        with (
+            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "append_messages"),
+            patch.object(incidents, "_append_query_event", side_effect=capture_event),
+            patch.object(incidents.vertex, "plan_metrics", side_effect=AssertionError("no Gemini")),
+            patch.object(incidents.monitoring, "execute_plan", side_effect=AssertionError("no Monitoring")),
+        ):
+            result = asyncio.run(
+                incidents.query_incident(
+                    "INC-2026-569533",
+                    incidents.QueryRequest(
+                        text="Powiedz mi, jaka druzyna wygra nadchodzacy sezon ekstraklasy?"
+                    ),
+                )
+            )
+
+        self.assertFalse(result["metrics_fetched"])
+        self.assertIn("I can answer questions about this incident only", result["slack_text"])
+        self.assertIn("impact, root cause, metrics, timestamp, and next actions", result["slack_text"])
+        received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
+        answered_events = [details for event, details in event_details if event == "USER_QUERY_ANSWERED"]
+        self.assertEqual(received_events[-1]["question_intent"], "off_topic")
+        self.assertEqual(received_events[-1]["question_intents"], ["off_topic"])
+        self.assertEqual(answered_events[-1]["question_intent"], "off_topic")
+        self.assertEqual(answered_events[-1]["deterministic_intent"], "off_topic")
+
+    def test_operational_but_vague_question_still_uses_incident_analysis(self) -> None:
+        with (
+            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "append_messages"),
+            patch.object(incidents, "_append_query_event"),
+            patch.object(
+                incidents.vertex,
+                "plan_metrics",
+                return_value={"metrics": [], "window_minutes": 30, "rationale": "general incident question"},
+            ) as plan_metrics,
+            patch.object(
+                incidents.vertex,
+                "analyze_metrics",
+                return_value={
+                    "root_cause_candidates": ["checkout failure is related to the current incident"],
+                    "confidence": "medium",
+                    "additional_signals_needed": [],
+                },
+            ),
+            patch.object(
+                incidents.vertex,
+                "format_slack_response",
+                return_value="This is related to the current checkout incident.",
+            ),
+        ):
+            result = asyncio.run(
+                incidents.query_incident(
+                    "INC-2026-569533",
+                    incidents.QueryRequest(text="is this related to checkout failures?"),
+                )
+            )
+
+        self.assertTrue(plan_metrics.called)
+        self.assertIn("This is related to the current checkout incident.", result["slack_text"])
+        self.assertNotIn("I can answer questions about this incident only", result["slack_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

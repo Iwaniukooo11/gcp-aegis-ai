@@ -51,7 +51,7 @@ correlation ID:
 - `python-api` customer-impact signal: checkout returned HTTP 502 because
   pricing returned HTTP 503
 
-This is expected and useful for the professor demo because it shows both
+This is expected and useful for the live demo because it shows both
 dependency-level and customer-facing incident handling.
 
 ## Persistence Checks
@@ -112,7 +112,7 @@ No validation alert described the realistic scenarios as intentional chaos.
 The `/aegis-latest-incidents 5` path was tested through Slack Gateway. It
 returned the five fresh validation incidents, including the Java
 `DEPENDENCY_SIGNAL`, and did not show older dirty startup or `/chaos/*` data in
-the professor-facing top five.
+the live-demo top five.
 
 ## Bot Follow-Up Checks
 
@@ -304,7 +304,7 @@ Fresh incidents produced:
 The first incident was the primary checkout-timeout demo. The remaining three
 came from a pricing-unavailable rehearsal where `java-api` was called directly
 once and then checkout was called. That proved both paths work, but it creates
-one more Java dependency alert than desired for a polished professor demo. The
+one more Java dependency alert than desired for a polished live demo. The
 documented live plan now avoids the direct Java call and triggers
 pricing-unavailable through checkout only.
 
@@ -343,5 +343,5 @@ Verified for the rehearsal:
 - `p95_alert_latency_ms = 9648`
 - `p95_processing_latency_ms = 2661`
 
-The professor demo should use a fresh `DEMO_RUN_ID` and follow
-[Professor Demo Plan](professor-demo-plan.md), not older rehearsal threads.
+The live demo should use a fresh `DEMO_RUN_ID` and follow
+[Live Demo Plan](live-demo-plan.md), not older rehearsal threads.

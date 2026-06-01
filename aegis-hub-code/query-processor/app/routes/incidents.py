@@ -175,6 +175,18 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         },
     )
 
+    if intents["is_off_topic"]:
+        slack_text = incident_context.format_off_topic_answer(context)
+        return _finish_answer(
+            incident_id,
+            session,
+            slack_text,
+            start_ms,
+            metrics_fetched=False,
+            details={"question_intent": intent, "deterministic_intent": "off_topic"},
+            context=context,
+        )
+
     if intents["wants_time"] and not any(
         (intents["wants_metrics"], intents["wants_context"], intents["wants_cause"], intents["wants_fix"])
     ):

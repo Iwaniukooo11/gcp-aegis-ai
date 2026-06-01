@@ -1,7 +1,7 @@
 # Final Demo Hardening - 2026-05-31
 
 This note records the final reliability, analytics, and data-cleanup work for
-the professor demo.
+the live demo.
 
 ## Cloud Run Warm Mode
 
@@ -67,7 +67,7 @@ Then run:
 PROJECT_ID=aegis-hub-2137 ./scripts/cleanup-demo-incidents.sh
 ```
 
-For the final professor dataset, keep only the polished run:
+For the final live-demo dataset, keep only the polished run:
 
 ```bash
 KEEP_DEMO_RUN_ID=final-polished-demo-YYYYMMDD-HHMMSS \
@@ -171,7 +171,7 @@ INC-2026-569533 python-api PYTHON_CHECKOUT_CALCULATION_BUG HTTP 500
 
 ## Verification Checklist
 
-Use this before the professor demo:
+Use this before the live demo:
 
 ```bash
 bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '

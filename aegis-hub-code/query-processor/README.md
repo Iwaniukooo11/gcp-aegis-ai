@@ -9,13 +9,14 @@ conversation history.
 - `GET /v1/incidents/latest?limit=N` — BigQuery current-view SELECT, no AI, no Firestore
 - `POST /v1/incidents/{incident_id}/query` — Firestore-backed incident answer:
   1. Load Firestore session, append user turn
-  2. Detect all user intents in the question: time, context, metrics, cause, fix
+  2. Detect all user intents in the question: time, context, metrics, cause, fix, or clearly off-topic
   3. Answer pure timestamp/context questions directly from stored incident fields
-  4. For metric/root-cause/fix questions, choose allowlisted Cloud Monitoring metrics
-  5. Execute Monitoring queries against the client project around the incident `log_timestamp`
-  6. Format deterministic context, metric facts, metric interpretation, and scenario next actions before/after Gemini explanation
-  7. Append model turn to Firestore session
-  8. Append Query Processor interaction events to BigQuery `incident_events`
+  4. Return a deterministic scope reminder for clearly unrelated questions
+  5. For metric/root-cause/fix questions, choose allowlisted Cloud Monitoring metrics
+  6. Execute Monitoring queries against the client project around the incident `log_timestamp`
+  7. Format deterministic context, metric facts, metric interpretation, and scenario next actions before/after Gemini explanation
+  8. Append model turn to Firestore session
+  9. Append Query Processor interaction events to BigQuery `incident_events`
 
 ## Vertex AI + Firestore pattern
 
@@ -70,6 +71,12 @@ not support CPU or memory exhaustion as the primary cause and removes
 contradicted Gemini root-cause candidates before formatting the Slack answer.
 If the user asks how to fix an incident, Query Processor appends
 scenario-specific next actions from deterministic incident context.
+
+Clearly unrelated prompts, such as sports predictions or joke causes, do not
+call Gemini or Monitoring. The bot replies with a short boundary message and
+asks the user to keep the thread focused on the incident. The classifier is
+intentionally conservative: vague operational questions still use the normal
+incident-analysis path.
 
 If Monitoring returns `403 Permission denied`, the bot reports that
 cross-project Monitoring access to the client project is unavailable and that

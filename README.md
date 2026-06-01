@@ -9,14 +9,14 @@ exports the structured error log to Pub/Sub, the Hub turns it into an incident,
 stores the audit trail, posts a Slack alert, and lets an engineer ask follow-up
 questions in Slack with real incident context and Cloud Monitoring metrics.
 
-This is a student prototype, not a production SaaS product, but the architecture
-uses the same patterns a production system would need: separate trust domains,
-least-privilege IAM, managed services, infrastructure as code, asynchronous
-event handling, structured logs, and analytical incident storage.
+This is a course-scale prototype, not a production SaaS product, but the
+architecture uses the same patterns a production system would need: separate
+trust domains, least-privilege IAM, managed services, infrastructure as code,
+asynchronous event handling, structured logs, and analytical incident storage.
 
 ## What The Demo Proves
 
-The professor-facing demo follows a realistic checkout failure:
+The project end-to-end demo follows a realistic checkout failure:
 
 1. `python-api` receives a checkout request.
 2. `python-api` calls `java-api` for pricing.
@@ -135,7 +135,7 @@ Intentionally out of scope for this version:
   `/aegis help`
 - a real client SQL database
 - destructive OOM/crash live-demo scenarios
-- automatic random incident generation during the professor demo
+- automatic random incident generation during the live demo
 - production-grade tenant management or billing
 
 Those omissions are documented design choices, not accidental gaps. See
@@ -238,8 +238,8 @@ For full start/stop, Slack, cleanup, and demo commands, use
 - [Plan Alignment And Deviations](docs/plan-alignment-and-deviations.md) -
   what changed from the original course plan and why.
 - [Live Demo Operations](docs/live-demo-operations.md) - turn the project on,
-  run the professor demo, and turn it off.
-- [Professor Demo Plan](docs/professor-demo-plan.md) - recommended presentation
+  run the live demo, and turn it off.
+- [Live Demo Plan](docs/live-demo-plan.md) - recommended presentation
   story, live incident sequence, verification screens, and fallback path.
 - [Client Incident Management](docs/client-incident-management.md) - realistic
   incident catalog and frequency policy.

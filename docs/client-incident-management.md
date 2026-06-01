@@ -25,7 +25,7 @@ CHAOS_AUTO_MODE=false
 ALLOW_DESTRUCTIVE_CHAOS=false
 ```
 
-Do not enable automatic incidents during the professor demo. Constant random
+Do not enable automatic incidents during the live demo. Constant random
 failures make Slack noisy, pollute BigQuery, and make it harder to prove that
 one controlled business action produced one controlled incident.
 
@@ -95,10 +95,10 @@ POST /chaos/exception?type=value_error
 POST /chaos/exception?type=runtime_error
 ```
 
-Prefer `/admin/failures/*` in the professor presentation because those endpoint
+Prefer `/admin/failures/*` in the live presentation because those endpoint
 names describe business failures instead of implementation mechanics.
 
-For the live professor sequence, do not call `java-api /api/pricing` directly
+For the live demo sequence, do not call `java-api /api/pricing` directly
 while `pricing-unavailable` is active unless you intentionally want an extra
 dependency alert. The checkout request already calls pricing and can produce
 the Java dependency signal.
@@ -115,32 +115,32 @@ After port-forwarding `python-api` to `localhost:8000` and `java-api` to
 Primary scenario:
 
 ```bash
-DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+DEMO_RUN_ID=live-demo-$(date +%Y%m%d-%H%M%S) \
   ./client-backend/scripts/demo-checkout-latency.sh
 ```
 
 Optional scenarios:
 
 ```bash
-DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+DEMO_RUN_ID=live-demo-$(date +%Y%m%d-%H%M%S) \
   ./client-backend/scripts/demo-pricing-unavailable.sh
 
-DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+DEMO_RUN_ID=live-demo-$(date +%Y%m%d-%H%M%S) \
   ./client-backend/scripts/demo-pricing-contract-regression.sh
 
-DEMO_RUN_ID=professor-demo-$(date +%Y%m%d-%H%M%S) \
+DEMO_RUN_ID=live-demo-$(date +%Y%m%d-%H%M%S) \
   ./client-backend/scripts/demo-checkout-calculation-bug.sh
 ```
 
 Useful overrides:
 
 ```bash
-FAILURE_SECONDS=20 CORRELATION_ID=professor-demo-checkout-001 \
-  DEMO_RUN_ID=professor-demo-final \
+FAILURE_SECONDS=20 CORRELATION_ID=live-demo-checkout-001 \
+  DEMO_RUN_ID=live-demo-final \
   ./client-backend/scripts/demo-checkout-latency.sh
 
 JAVA_API_URL=http://localhost:8080 PYTHON_API_URL=http://localhost:8000 \
-  DEMO_RUN_ID=professor-demo-final \
+  DEMO_RUN_ID=live-demo-final \
   ./client-backend/scripts/demo-pricing-contract-regression.sh
 ```
 
@@ -195,7 +195,7 @@ log_timestamp
 messages
 ```
 
-`/aegis-latest-incidents` is professor-facing but it is not a dirty hardcoded
+`/aegis-latest-incidents` is live-demo-friendly but it is not a hardcoded
 checkout filter. It reads the BigQuery current-incident view and shows
 successfully processed incidents with severity `ERROR` or higher and
 `incident_scope` in:
@@ -207,7 +207,7 @@ DEPENDENCY_SIGNAL
 
 This means realistic customer incidents and direct dependency signals can be
 shown. Old startup logs, INFO lines, and fallback `/chaos/*` smoke tests do not
-belong in the professor-facing list.
+belong in the live-demo list.
 
 ## What Not To Run During The Demo
 
