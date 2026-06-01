@@ -7,12 +7,12 @@ conversation history.
 ## Responsibilities
 
 - `GET /v1/incidents/latest?limit=N` — BigQuery current-view SELECT, no AI, no Firestore
-- `POST /v1/incidents/{incident_id}/query` — full 3-step Gemini pipeline:
+- `POST /v1/incidents/{incident_id}/query` — Firestore-backed incident answer:
   1. Load Firestore session, append user turn
-  2. Gemini 1 — decide which Cloud Monitoring metrics to fetch
-  3. Execute Cloud Monitoring queries against the client project around the incident `log_timestamp`
-  4. Gemini 2 — analyze metric results, produce root-cause candidates
-  5. Gemini 3 — format Slack mrkdwn response
+  2. Answer timestamp/context questions directly from stored incident fields
+  3. For metric/root-cause questions, choose allowlisted Cloud Monitoring metrics
+  4. Execute Monitoring queries against the client project around the incident `log_timestamp`
+  5. Format deterministic context and metric facts before Gemini-written explanation
   6. Append model turn to Firestore session
   7. Append Query Processor interaction events to BigQuery `incident_events`
 
@@ -33,6 +33,10 @@ def messages_to_contents(messages: list[dict]) -> list[Content]:
     ]
 ```
 
+Query Processor adds `created_at` to every appended user/model message. This is
+not sent to Gemini, but it prevents Firestore `ArrayUnion` from collapsing
+repeated identical questions or identical deterministic replies.
+
 Steps 1 and 2 use `generate_content` with `response_mime_type="application/json"`.
 Step 3 produces a plain Slack mrkdwn string.
 
@@ -47,10 +51,26 @@ The allowlist is intentionally narrow and GKE-specific:
 - `memory_limit_utilization`
 - `pod_restart_count`
 
-For CPU, memory, and restart questions, deterministic metric facts are added
-to the Slack response before Gemini explanation text. This prevents Gemini from
-inventing metric values. Queries are scoped to the incident pod when `pod_name`
-exists in Firestore session context.
+Every answer starts with deterministic incident context, including the original
+incident time in UTC and Europe/Warsaw. Timestamp questions are answered without
+Gemini or Monitoring because `log_timestamp` is already in Firestore.
+
+For CPU, memory, and restart questions, deterministic metric facts are added to
+the Slack response before Gemini explanation text. Memory used in MiB is the
+primary memory display. Memory limit percent is suppressed when it contradicts
+nonzero used bytes, for example `0.0%` limit utilization with `55 MiB` used.
+Queries are scoped to the incident pod when `pod_name` exists in Firestore
+session context.
+
+If Monitoring returns `403 Permission denied`, the bot reports that
+cross-project Monitoring access to the client project is unavailable and that
+the client-agent Terraform/IAM must be restored before metric analysis.
+
+BigQuery `incident_events` stores Query Processor audit events for each
+follow-up. The raw Slack question is kept in Firestore conversation history;
+BigQuery stores only `question_length`, classified `question_intent`,
+`metrics_fetched`, degraded Monitoring flags, failed metric names, and
+processing time.
 
 Incident context also includes `scenario`, `short_message`,
 `stack_trace_preview`, `upstream_service`, `http_method`, `path`, and

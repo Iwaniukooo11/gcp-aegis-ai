@@ -537,11 +537,14 @@ When an incident is first processed and alerted, Incident Analyzer **must** crea
 
 ## 8. Cloud Monitoring contract (client projects)
 
-- **Identity:** Hub `aegis-bot-sa` with `roles/monitoring.viewer` on each client project (`terraform/client-agent/iam.tf`).
+- **Identity:** Hub Query Processor service account with `roles/monitoring.viewer` on each client project (`terraform/client-agent/iam.tf`).
 - **Allowlist:** Env `ALLOWED_CLIENT_PROJECT_IDS` (comma-separated). Query Processor must refuse sessions pointing at other projects.
 - **MVP metrics:** CPU limit utilization, CPU request utilization, CPU core usage, memory used bytes, memory limit utilization, and pod restart count for GKE workloads matching `service_name`, `namespace`, `cluster_name`, and `pod_name` in session.
 - **Incident-time anchor:** Query Processor uses `sessions/{incident_id}.log_timestamp` when present, falling back to `created_at`. Monitoring windows are anchored to the actual client log time, not the time when a Slack user asks the question.
+- **Deterministic context:** Slack responses prepend incident context with UTC and Europe/Warsaw incident time. Direct timestamp/context questions are answered from Firestore without Gemini or Monitoring.
 - **Deterministic facts:** Slack responses prepend deterministic CPU/memory/restart facts computed from Cloud Monitoring before Gemini-written explanation text. Gemini must not invent metric values.
+- **Memory units:** memory used bytes/MiB is the primary memory fact. `memory_limit_utilization` percent is shown only when it is usable and does not contradict nonzero memory used bytes.
+- **Monitoring unavailable:** if Monitoring returns `403`, the response must say cross-project Monitoring access is unavailable and client-agent Terraform/IAM must be restored.
 - **Data retention:** Use provider defaults; do not duplicate time series in Hub storage.
 
 Optional later: `roles/logging.viewer` for recent ERROR log lines (low priority).
@@ -558,6 +561,18 @@ Optional later: `roles/logging.viewer` for recent ERROR log lines (low priority)
 Hub bot roles: `bigquery.dataEditor`, `bigquery.jobUser` (shared SA). Query
 Processor reads the current-incident view for `/aegis-latest-incidents` and
 appends user-query lifecycle events for audit/reporting.
+
+For app-mention follow-ups, Firestore remains the full conversation store.
+BigQuery `incident_events.details_json` deliberately stores audit metadata
+instead of raw question text: `question_length`, `question_intent`,
+`metrics_fetched`, Monitoring degradation flags, failed metric names, and
+processing latency. This keeps BigQuery useful for reporting while avoiding
+duplicating Slack conversation text outside Firestore.
+
+Firestore `messages[]` entries appended by Query Processor include
+`created_at`. This keeps repeated identical deterministic replies as separate
+conversation turns because Firestore `ArrayUnion` deduplicates identical map
+values.
 
 ---
 

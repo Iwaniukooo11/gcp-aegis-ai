@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.integrations import (
     bigquery_incidents,
     firestore_sessions,
+    incident_context,
     metric_plan,
     monitoring,
     vertex,
@@ -43,6 +44,45 @@ def _append_query_event(
         bigquery_incidents.insert_event(row)
     except Exception as exc:
         logger.warning("BigQuery query event %s failed for %s: %s", event_type, incident_id, exc)
+
+
+def _metric_failure_reason(client_project_id: str, metric_results: dict, failed_metrics: list[str]) -> str:
+    payload = str(metric_results)
+    if "403" in payload or "Permission denied" in payload:
+        return (
+            f"Cloud Monitoring access to `{client_project_id}` is unavailable. "
+            "Restore/apply the client-agent Terraform IAM before metric analysis."
+        )
+    if failed_metrics:
+        return f"No usable Cloud Monitoring points were returned for: `{', '.join(failed_metrics)}`."
+    return "No Cloud Monitoring metrics were requested for this question."
+
+
+def _finish_answer(
+    incident_id: str,
+    session: dict,
+    slack_text: str,
+    start_ms: int,
+    *,
+    metrics_fetched: bool,
+    details: dict | None = None,
+    context: dict | None = None,
+) -> dict:
+    firestore_sessions.append_messages(incident_id, [{"role": "model", "content": slack_text}])
+    elapsed_ms = int(time.time() * 1000) - start_ms
+    event_details = {"processing_ms": elapsed_ms, "metrics_fetched": metrics_fetched}
+    if details:
+        event_details.update(details)
+    _append_query_event("USER_QUERY_ANSWERED", incident_id, session, event_details)
+    return {
+        "incident_id": incident_id,
+        "slack_text": slack_text,
+        "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        "session_updated": True,
+        "metrics_fetched": metrics_fetched,
+        "processing_ms": elapsed_ms,
+        "incident_context": context or {},
+    }
 
 
 @router.get("/incidents/latest")
@@ -97,16 +137,15 @@ async def get_latest_incidents(limit: int = 10) -> dict:
 
 @router.post("/incidents/{incident_id}/query")
 async def query_incident(incident_id: str, body: QueryRequest) -> dict:
-    """Run the 3-step Gemini pipeline for an operator question about an incident.
+    """Answer an operator question about an incident.
 
     Steps:
       1. Load Firestore session (404 if missing)
       2. Append user turn to messages
-      3. Gemini 1 — metric plan
-      4. Execute Cloud Monitoring queries
-      5. Gemini 2 — analyze metric results
-      6. Gemini 3 — format Slack response
-      7. Append model turn; update Firestore TTL
+      3. Answer timestamp/context questions from deterministic session data
+      4. For metric/general questions, plan and execute Cloud Monitoring queries
+      5. Run Gemini only after deterministic incident context and metric facts exist
+      6. Append model turn and interaction event
     """
     start_ms = int(time.time() * 1000)
 
@@ -119,14 +158,40 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
 
     user_message = {"role": "user", "content": body.text}
     firestore_sessions.append_messages(incident_id, [user_message])
+
+    messages_with_user = list(session.get("messages", [])) + [user_message]
+    context = incident_context.build_incident_context(session)
+    intent = incident_context.classify_question_intent(body.text)
     _append_query_event(
         "USER_QUERY_RECEIVED",
         incident_id,
         session,
-        {"question_length": len(body.text)},
+        {"question_length": len(body.text), "question_intent": intent},
     )
 
-    messages_with_user = list(session.get("messages", [])) + [user_message]
+    if intent == "time":
+        slack_text = incident_context.format_time_answer(context)
+        return _finish_answer(
+            incident_id,
+            session,
+            slack_text,
+            start_ms,
+            metrics_fetched=False,
+            details={"question_intent": intent, "deterministic_intent": "time"},
+            context=context,
+        )
+
+    if intent == "context":
+        slack_text = incident_context.format_context_answer(context)
+        return _finish_answer(
+            incident_id,
+            session,
+            slack_text,
+            start_ms,
+            metrics_fetched=False,
+            details={"question_intent": intent, "deterministic_intent": "context"},
+            context=context,
+        )
 
     try:
         planned = vertex.plan_metrics(session, messages_with_user, body.text)
@@ -159,10 +224,28 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
             logger.warning("Monitoring query failed for %s: %s", incident_id, exc)
             metric_results = {"error": str(exc)}
 
-    metric_summary = metric_plan.summarize_metric_results(
-        metric_results, anchor_time=anchor_time
-    )
+    metric_summary = metric_plan.summarize_metric_results(metric_results, anchor_time=anchor_time)
+    metrics_fetched = metric_plan.has_successful_metric(metric_summary)
+    failed_metrics = metric_plan.failed_metric_types(metric_summary)
     metric_facts = metric_plan.format_metric_facts_line(body.text, metric_summary)
+
+    if metric_plan_body.get("metrics") and not metrics_fetched:
+        reason = _metric_failure_reason(client_project_id, metric_results, failed_metrics)
+        slack_text = incident_context.format_degraded_monitoring_answer(context, reason)
+        return _finish_answer(
+            incident_id,
+            session,
+            slack_text,
+            start_ms,
+            metrics_fetched=False,
+            details={
+                "question_intent": intent,
+                "monitoring_degraded": True,
+                "failed_metrics": failed_metrics,
+                "metric_count": len(metric_plan_body.get("metrics", [])),
+            },
+            context=context,
+        )
 
     try:
         analysis = vertex.analyze_metrics(
@@ -179,9 +262,10 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         raise HTTPException(status_code=500, detail="gemini_analysis_failed") from exc
 
     try:
-        slack_text = vertex.format_slack_response(
+        slack_body = vertex.format_slack_response(
             incident_id, body.text, analysis, metric_summary, metric_facts
         )
+        slack_text = f"{incident_context.format_context_block(context)}\n\n{slack_body}"
     except Exception as exc:
         logger.error("Gemini Slack format failed for %s: %s", incident_id, exc)
         _append_query_event(
@@ -192,21 +276,16 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         )
         raise HTTPException(status_code=500, detail="gemini_format_failed") from exc
 
-    model_message = {"role": "model", "content": slack_text}
-    firestore_sessions.append_messages(incident_id, [model_message])
-
-    elapsed_ms = int(time.time() * 1000) - start_ms
-    _append_query_event(
-        "USER_QUERY_ANSWERED",
+    return _finish_answer(
         incident_id,
         session,
-        {"processing_ms": elapsed_ms, "metrics_fetched": metrics_fetched},
+        slack_text,
+        start_ms,
+        metrics_fetched=metrics_fetched,
+        details={
+            "question_intent": intent,
+            "failed_metrics": failed_metrics,
+            "metric_count": len(metric_plan_body.get("metrics", [])),
+        },
+        context=context,
     )
-    return {
-        "incident_id": incident_id,
-        "slack_text": slack_text,
-        "timestamp": datetime.now(tz=timezone.utc).isoformat(),
-        "session_updated": True,
-        "metrics_fetched": metrics_fetched,
-        "processing_ms": elapsed_ms,
-    }

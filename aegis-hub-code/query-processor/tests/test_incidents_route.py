@@ -1,0 +1,108 @@
+import asyncio
+import unittest
+from unittest.mock import patch
+
+from app.routes import incidents
+
+
+SESSION = {
+    "incident_id": "INC-2026-569533",
+    "client_project_id": "aegis-client-420",
+    "service_name": "python-api",
+    "scenario": "PYTHON_CHECKOUT_CALCULATION_BUG",
+    "incident_scope": "CUSTOMER_IMPACT",
+    "severity": "ERROR",
+    "error_type": "CheckoutCalculationError",
+    "short_message": "Checkout failed because checkout discount calculation produced invalid total",
+    "log_timestamp": "2026-05-31T22:27:12.338335778Z",
+    "created_at": "2026-05-31T22:27:15.642802+00:00",
+    "http_method": "GET",
+    "path": "/api/checkout",
+    "status_code": 500,
+    "pod_name": "python-api-abc",
+    "namespace": "aegis-demo",
+    "cluster_name": "mock-gke-standard",
+    "correlation_id": "demo-checkout-calculation-1",
+    "messages": [],
+}
+
+
+class QueryIncidentRouteTests(unittest.TestCase):
+    def _run_query(self, text: str) -> dict:
+        with (
+            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "append_messages"),
+            patch.object(incidents, "_append_query_event"),
+        ):
+            return asyncio.run(
+                incidents.query_incident(
+                    "INC-2026-569533",
+                    incidents.QueryRequest(text=text),
+                )
+            )
+
+    def test_time_question_answers_from_firestore_without_gemini(self) -> None:
+        with patch.object(incidents.vertex, "plan_metrics", side_effect=AssertionError("no Gemini")):
+            result = self._run_query("what exact time did the incident happen?")
+
+        self.assertFalse(result["metrics_fetched"])
+        self.assertIn("2026-05-31 22:27:12 UTC", result["slack_text"])
+        self.assertIn("2026-06-01 00:27:12 CEST", result["slack_text"])
+        self.assertEqual(
+            result["incident_context"]["scenario"],
+            "PYTHON_CHECKOUT_CALCULATION_BUG",
+        )
+
+    def test_monitoring_permission_failure_returns_degraded_answer_without_gemini_analysis(self) -> None:
+        event_details = []
+
+        def capture_event(event_type, incident_id, session, details=None):
+            event_details.append((event_type, details or {}))
+
+        with (
+            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "append_messages"),
+            patch.object(incidents, "_append_query_event", side_effect=capture_event),
+            patch.object(
+                incidents.vertex,
+                "plan_metrics",
+                return_value={
+                    "metrics": [{"type": "cpu_utilization"}, {"type": "memory_utilization"}],
+                    "window_minutes": 30,
+                    "rationale": "operator asked for resources",
+                },
+            ),
+            patch.object(
+                incidents.monitoring,
+                "execute_plan",
+                return_value={
+                    "kubernetes.io/container/cpu/limit_utilization": {
+                        "error": "403 Permission denied (or the resource may not exist)."
+                    },
+                    "kubernetes.io/container/memory/used_bytes": {
+                        "error": "403 Permission denied (or the resource may not exist)."
+                    },
+                },
+            ),
+            patch.object(incidents.vertex, "analyze_metrics", side_effect=AssertionError("no Gemini analysis")),
+        ):
+            result = asyncio.run(
+                incidents.query_incident(
+                    "INC-2026-569533",
+                    incidents.QueryRequest(text="show cpu and memory around the incident"),
+                )
+            )
+
+        self.assertFalse(result["metrics_fetched"])
+        self.assertIn("Cloud Monitoring access to `aegis-client-420` is unavailable", result["slack_text"])
+        self.assertIn("client-agent Terraform IAM", result["slack_text"])
+        answered_events = [details for event, details in event_details if event == "USER_QUERY_ANSWERED"]
+        self.assertEqual(answered_events[-1]["metrics_fetched"], False)
+        self.assertEqual(answered_events[-1]["question_intent"], "metrics")
+        self.assertEqual(answered_events[-1]["monitoring_degraded"], True)
+        received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
+        self.assertEqual(received_events[-1]["question_intent"], "metrics")
+
+
+if __name__ == "__main__":
+    unittest.main()
