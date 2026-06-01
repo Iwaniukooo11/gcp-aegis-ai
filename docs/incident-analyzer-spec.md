@@ -396,7 +396,7 @@ Minimum fallback alert must contain:
 
 Example shape:
 
-`Incident INC-2026-000041 in mock-client-dev/java-api with severity ERROR was detected, but AI analysis is currently unavailable.`
+`Incident INC-2026-000041 in aegis-client-420/python-api with severity ERROR was detected, but AI analysis is currently unavailable.`
 
 ---
 
@@ -547,25 +547,25 @@ This ensures that retries reuse the same `incident_id` and do not create a secon
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "client_project_id": "mock-client-dev",
-  "service_name": "java-api",
-  "cluster_name": "mock-gke-autopilot",
-  "namespace": "default",
-  "pod_name": "java-api-abc123",
+  "client_project_id": "aegis-client-420",
+  "service_name": "python-api",
+  "cluster_name": "mock-gke-standard",
+  "namespace": "aegis-demo",
+  "pod_name": "python-api-64cf4988cc-d4ptj",
   "severity": "ERROR",
-  "error_type": "OutOfMemoryError",
-  "scenario": "JAVA_OOM",
-  "short_message": "Java heap space",
-  "stack_trace_preview": "java.lang.OutOfMemoryError: Java heap space ...",
-  "upstream_service": "",
+  "error_type": "DownstreamTimeoutError",
+  "scenario": "PYTHON_DOWNSTREAM_TIMEOUT",
+  "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+  "stack_trace_preview": "DownstreamTimeoutError: java-api pricing request timed out ...",
+  "upstream_service": "java-api",
   "http_method": "GET",
-  "path": "/api/work",
-  "status_code": 500,
-  "ai_summary": "Java heap OOM in java-api pod",
+  "path": "/api/checkout",
+  "status_code": 504,
+  "ai_summary": "Customer checkout failed because the java-api pricing dependency did not respond before the configured timeout.",
   "messages": [
     {
       "role": "model",
-      "content": "Incident INC-2026-000041: java-api reported OutOfMemoryError. Initial AI summary: ..."
+      "content": "Incident INC-2026-000041: python-api reported DownstreamTimeoutError. Initial AI summary: ..."
     }
   ],
   "created_at": "2026-04-26T16:56:05Z",
@@ -589,10 +589,10 @@ Recommended document shape:
 {
   "idempotency_key": "sha256:...",
   "incident_id": "INC-2026-000041",
-  "client_project_id": "mock-client-dev",
+  "client_project_id": "aegis-client-420",
   "source_log_insert_id": "abc123",
   "source_timestamp": "2026-04-26T16:56:00Z",
-  "pod_name": "java-api-7f9c",
+  "pod_name": "python-api-64cf4988cc-d4ptj",
   "analysis_completed": true,
   "bigquery_persisted": true,
   "session_created": true,
@@ -646,16 +646,16 @@ This endpoint should be authenticated with Google identity tokens and invoker IA
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "client_project_id": "mock-client-dev",
-  "service_name": "java-api",
+  "client_project_id": "aegis-client-420",
+  "service_name": "python-api",
   "severity": "ERROR",
-  "error_type": "OutOfMemoryError",
-  "short_message": "Java heap space",
-  "sanitized_stack_trace_preview": "java.lang.OutOfMemoryError: Java heap space ...",
-  "ai_summary": "The service likely exhausted heap memory after a recent spike.",
-  "ai_recommendation": "Inspect memory limits and recent deploy changes.",
+  "error_type": "DownstreamTimeoutError",
+  "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+  "sanitized_stack_trace_preview": "DownstreamTimeoutError: java-api pricing request timed out ...",
+  "ai_summary": "Customer checkout failed because the java-api pricing dependency did not respond before the configured timeout.",
+  "ai_recommendation": "Check java-api pricing latency and availability first, then verify pod CPU, memory, and recent rollout or configuration changes.",
   "formatted_message": "*Incident* INC-2026-000041 ...",
-  "fallback_text": "Incident INC-2026-000041 in mock-client-dev/java-api with severity ERROR was detected, but AI analysis is currently unavailable."
+  "fallback_text": "Incident INC-2026-000041 in aegis-client-420/python-api with severity ERROR was detected, but AI analysis is currently unavailable."
 }
 ```
 

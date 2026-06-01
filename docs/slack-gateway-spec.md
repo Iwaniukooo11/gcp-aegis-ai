@@ -71,7 +71,7 @@ Users interact with Aegis AI through **app mentions** (incident troubleshooting)
 **Slack user action:**
 
 ```
-@Aegis AI INC-2026-000041 why is memory high
+@Aegis AI INC-2026-000041 what was resource usage and how do we fix this?
 ```
 
 **Gateway responsibility:**
@@ -83,7 +83,7 @@ Users interact with Aegis AI through **app mentions** (incident troubleshooting)
 5. Acknowledge Slack immediately with HTTP 200
 6. Claim a Firestore `slack_event_receipts/{event_id}` receipt. Duplicate Slack retries are acknowledged but ignored.
 7. Schedule detached background work
-8. Call Query Processor: `POST /v1/incidents/{incident_id}/query` with `{"text": "why is memory high"}`
+8. Call Query Processor: `POST /v1/incidents/{incident_id}/query` with `{"text": "what was resource usage and how do we fix this?"}`
 9. On 200: post `slack_text` from response to same Slack thread and store `slack_reply_ts` in the receipt
 10. On 404/4xx/5xx: post human-readable error to Slack and mark the receipt failed/posted accordingly
 
@@ -106,8 +106,8 @@ Users interact with Aegis AI through **app mentions** (incident troubleshooting)
 5. Format JSON response into readable Slack message, for example:
    ```
    Latest incidents:
-   1. INC-2026-000041 | java-api | OutOfMemoryError | ERROR | Java heap space
-   2. INC-2026-000040 | python-api | TimeoutError | WARNING | API checkout timeout
+   1. INC-2026-000041 | python-api | DownstreamTimeoutError | ERROR | Checkout pricing request timed out
+   2. INC-2026-000040 | java-api | PricingUnavailableException | ERROR | Pricing dependency returned 5xx
    ```
 6. Post the formatted text using `response_url` (preferred) or `chat.postMessage`
 
@@ -144,7 +144,7 @@ When a new incident is detected and stored in BigQuery, Analyzer creates initial
   "event": {
     "type": "app_mention",
     "user": "U123456",
-    "text": "<@U987654> INC-2026-000041 why is memory high",
+    "text": "<@U987654> INC-2026-000041 what was resource usage and how do we fix this?",
     "ts": "1653412345.000100",
     "channel": "C123456",
     "thread_ts": "1653410000.000000"
@@ -225,16 +225,16 @@ token=...
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "client_project_id": "mock-client-dev",
-  "service_name": "java-api",
+  "client_project_id": "aegis-client-420",
+  "service_name": "python-api",
   "severity": "ERROR",
-  "error_type": "OutOfMemoryError",
-  "short_message": "Java heap space",
-  "sanitized_stack_trace_preview": "java.lang.OutOfMemoryError: Java heap space ...",
-  "ai_summary": "The service likely exhausted heap memory after a recent spike.",
-  "ai_recommendation": "Inspect memory limits and recent deploy changes.",
+  "error_type": "DownstreamTimeoutError",
+  "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
+  "sanitized_stack_trace_preview": "DownstreamTimeoutError: java-api pricing request timed out ...",
+  "ai_summary": "Customer checkout failed because the java-api pricing dependency did not respond before the configured timeout.",
+  "ai_recommendation": "Check java-api pricing latency and availability first, then verify pod CPU, memory, and recent rollout or configuration changes.",
   "formatted_message": "*Incident* INC-2026-000041 ...",
-  "fallback_text": "Incident INC-2026-000041 in mock-client-dev/java-api with severity ERROR was detected, but AI analysis is currently unavailable."
+  "fallback_text": "Incident INC-2026-000041 in aegis-client-420/python-api with severity ERROR was detected, but AI analysis is currently unavailable."
 }
 ```
 
@@ -269,7 +269,7 @@ X-Request-Id: <uuid>
 
 ```json
 {
-  "text": "why is memory high"
+  "text": "what was resource usage and how do we fix this?"
 }
 ```
 
@@ -278,7 +278,7 @@ X-Request-Id: <uuid>
 ```json
 {
   "incident_id": "INC-2026-000041",
-  "slack_text": "Memory is high because...\n\nRecommended actions:\n1. Check heap dumps\n2. Review recent deployments",
+  "slack_text": "CPU near incident time: *0.39% of container CPU limit*\nMemory near incident time: *55.8 MiB*\n\nAvailable resource metrics do not support CPU or memory exhaustion as the primary cause.\n\nRecommended actions:\n1. Check java-api latency\n2. Review recent rollout or config changes",
   "timestamp": "2026-05-20T21:30:00Z",
   "session_updated": true,
   "metrics_fetched": true,
@@ -314,17 +314,17 @@ X-Request-Id: <uuid>
   "incidents": [
     {
       "incident_id": "INC-2026-000041",
-      "client_project_id": "mock-client-dev",
-      "service_name": "java-api",
-      "error_type": "OutOfMemoryError",
+      "client_project_id": "aegis-client-420",
+      "service_name": "python-api",
+      "error_type": "DownstreamTimeoutError",
       "severity": "ERROR",
       "created_at": "2026-05-20T21:26:00Z",
-      "short_message": "Java heap space",
+      "short_message": "Checkout failed because java-api pricing request exceeded configured timeout",
       "ai_summary": "Optional one-line from analyzer"
     },
     {
       "incident_id": "INC-2026-000040",
-      "client_project_id": "mock-client-dev",
+      "client_project_id": "aegis-client-420",
       "service_name": "python-api",
       "error_type": "TimeoutError",
       "severity": "WARNING",
@@ -427,11 +427,11 @@ App mentions must **not** trigger latest incidents; use slash command **`/aegis-
   "incidents": [
     {
       "incident_id": "INC-2026-000041",
-      "service_name": "java-api",
-      "error_type": "OutOfMemoryError",
+      "service_name": "python-api",
+      "error_type": "DownstreamTimeoutError",
       "severity": "ERROR",
       "created_at": "2026-05-20T21:26:00Z",
-      "short_message": "Java heap space"
+      "short_message": "Checkout failed because java-api pricing request exceeded configured timeout"
     }
   ],
   "count": 1,
@@ -444,7 +444,7 @@ App mentions must **not** trigger latest incidents; use slash command **`/aegis-
 ```
 Latest incidents (1 total):
 
-1. INC-2026-000041 | java-api | OutOfMemoryError | ERROR | Java heap space
+1. INC-2026-000041 | python-api | DownstreamTimeoutError | ERROR | Checkout pricing request timed out
 ```
 
 **Formatting rules:**
@@ -831,26 +831,26 @@ allows the service to scale to zero when idle.
 ### Flow 1: User asks incident question
 
 ```
-1. User in Slack: "@Aegis AI INC-2026-000041 why is memory spiking"
+1. User in Slack: "@Aegis AI INC-2026-000041 what was resource usage and how do we fix this?"
 2. Slack → Gateway: POST /slack/events
    {
      "type": "event_callback",
      "event": {
        "type": "app_mention",
-       "text": "<@U987654> INC-2026-000041 why is memory spiking",
+      "text": "<@U987654> INC-2026-000041 what was resource usage and how do we fix this?",
        "channel": "C123456",
        "thread_ts": "1653410000.000000"
      }
    }
-3. Gateway: Parse → incident_id="INC-2026-000041", text="why is memory spiking"
+3. Gateway: Parse → incident_id="INC-2026-000041", text="what was resource usage and how do we fix this?"
 4. Gateway → Slack Events API: immediate HTTP 200 {"ok": true}
 5. Gateway detached task → Query Processor: POST /v1/incidents/INC-2026-000041/query
    Authorization: Bearer <oidc_token>
-   {"text": "why is memory spiking"}
+   {"text": "what was resource usage and how do we fix this?"}
 6. Query Processor → Gateway detached task: 200 OK
    {
      "incident_id": "INC-2026-000041",
-     "slack_text": "Memory spiking due to...\n\nActions:\n1. Check heap\n2. Review config",
+     "slack_text": "CPU near incident time: *0.39% of container CPU limit*\nMemory near incident time: *55.8 MiB*\n\nAvailable resource metrics do not support CPU or memory exhaustion as the primary cause.\n\nActions:\n1. Check java-api latency\n2. Review recent rollout or config changes",
      "timestamp": "2026-05-20T21:30:00Z",
      "session_updated": true,
      "metrics_fetched": true,
@@ -861,7 +861,7 @@ allows the service to scale to zero when idle.
    {
      "channel": "C123456",
      "thread_ts": "1653410000.000000",
-     "text": "Memory spiking due to...\n\nActions:\n1. Check heap\n2. Review config"
+     "text": "CPU near incident time: *0.39% of container CPU limit*\nMemory near incident time: *55.8 MiB*\n\nAvailable resource metrics do not support CPU or memory exhaustion as the primary cause.\n\nActions:\n1. Check java-api latency\n2. Review recent rollout or config changes"
    }
 8. Slack → Gateway detached task: {"ok": true, "ts": "..."}
 9. Gateway logs success
@@ -877,13 +877,13 @@ allows the service to scale to zero when idle.
 5. Query Processor → Gateway: 200 OK
    {
      "incidents": [
-       {"incident_id": "INC-2026-000041", "service_name": "java-api", ...},
+       {"incident_id": "INC-2026-000041", "service_name": "python-api", ...},
        ...
      ],
      "count": 5,
      "limit": 5
    }
-6. Gateway: Format JSON → "Latest incidents (5 total):\n\n1. INC-2026-000041 | java-api | ..."
+6. Gateway: Format JSON → "Latest incidents (5 total):\n\n1. INC-2026-000041 | python-api | ..."
 7. Gateway → Slack: POST response_url (or chat.postMessage) with formatted text
 8. Done
 ```
@@ -896,8 +896,8 @@ allows the service to scale to zero when idle.
    Authorization: Bearer <oidc_token>
    {
      "incident_id": "INC-2026-000041",
-     "formatted_message": "New incident:\n**INC-2026-000041** | java-api | OOM\nReply: @Aegis AI INC-2026-000041 <question>",
-     "fallback_text": "Incident INC-2026-000041 in mock-client-dev/java-api with severity ERROR was detected, but AI analysis is currently unavailable."
+     "formatted_message": "New incident:\n**INC-2026-000041** | python-api | DownstreamTimeoutError\nReply: @Aegis AI INC-2026-000041 <question>",
+     "fallback_text": "Incident INC-2026-000041 in aegis-client-420/python-api with severity ERROR was detected, but AI analysis is currently unavailable."
    }
 3. Gateway: Verify OIDC token; post to DEFAULT_SLACK_CHANNEL_ID
 4. Gateway → Slack: POST chat.postMessage

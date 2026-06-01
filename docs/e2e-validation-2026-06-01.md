@@ -389,3 +389,62 @@ Two Query Processor polish fixes were added after this rehearsal:
   metrics are already fetched, Query Processor now returns a deterministic
   incident answer with context, metric facts, known-scenario root-cause
   candidates, and next actions instead of surfacing a generic Slack error.
+
+## Final Readiness Check
+
+A final controlled checkout-latency incident was run on 2026-06-01 after the
+presentation and documentation cleanup:
+
+- Demo run id: `final-readiness-20260601-201251`
+- Correlation id: `final-readiness-1780337571`
+- Incident: `INC-2026-945380`
+- Scenario: `PYTHON_DOWNSTREAM_TIMEOUT`
+- Slack alert timestamp: `1780337575.990679`
+- BigQuery status: `SUCCESS`
+- Alert latency: `3251 ms`
+- Processing latency: `2197 ms`
+
+Verified for this run:
+
+- `python-api` returned HTTP 504 for `/api/checkout` while the `java-api`
+  pricing latency window was active.
+- Slack Gateway posted exactly one initial incident alert for the incident.
+- Firestore `sessions/INC-2026-945380` stored the incident context, original
+  log timestamp, pod, namespace, cluster, correlation id, demo run id, and
+  conversation messages.
+- BigQuery `incidents_current_v` stored the incident snapshot with
+  `slack_channel`, `slack_message_ts`, `first_alert_sent_at`, and latency
+  fields populated.
+- BigQuery `incident_events` stored the lifecycle events:
+  `RECEIVED`, `ANALYZED`, `SESSION_CREATED`, `SLACK_ALERT_SENT`,
+  `BIGQUERY_PERSISTED`, and `COMPLETED`.
+- Real Slack follow-ups returned incident context, UTC and Europe/Warsaw
+  timestamps, CPU near incident time, memory near incident time, root-cause
+  candidates, and next actions. The resource metrics were normal, and the bot
+  correctly avoided claiming CPU or memory exhaustion.
+- A Polish off-topic follow-up was classified as `off_topic` and returned the
+  deterministic incident-scope boundary.
+- Query follow-ups appended `USER_QUERY_RECEIVED` and `USER_QUERY_ANSWERED`
+  events with intent details.
+- Cloud Monitoring metrics were available for the client namespace and Query
+  Processor used the incident timestamp as the metric anchor.
+- Pub/Sub dead-letter pull returned no messages.
+- Hub and client Terraform plans returned no changes.
+- Failure windows were reset after the run.
+
+One testing artifact is worth noting: a synthetic signed Slack Events API
+request was sent during validation while a human Slack follow-up was also being
+processed. That synthetic request produced an extra valid bot reply in the
+thread and made the thread order look confusing. It was not a production
+duplicate for the same Slack event; BigQuery and Firestore show distinct
+`USER_QUERY_RECEIVED` events for the synthetic validation request and the human
+off-topic question.
+
+`incident_slo_report_v` for 2026-06-01 after this final check showed:
+
+- `total_incidents = 12`
+- `successful_incidents = 12`
+- `processing_success_rate = 1.0`
+- `slack_alert_success_rate = 1.0`
+- `p95_alert_latency_ms = 9648`
+- `p95_processing_latency_ms = 2661`
