@@ -50,7 +50,7 @@ BigQuery reports.
 | Scenario | Trigger | Expected incident | Demo value |
 | --- | --- | --- | --- |
 | Checkout pricing latency | `POST /admin/failures/pricing-latency?seconds=15`, then `GET /api/checkout` | `python-api`, HTTP 504, `PYTHON_DOWNSTREAM_TIMEOUT`, `DownstreamTimeoutError`, `incident_scope=CUSTOMER_IMPACT` | Primary scenario. Shows customer checkout impact caused by slow pricing dependency. |
-| Pricing unavailable | `POST /admin/failures/pricing-unavailable?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 502, `PYTHON_DOWNSTREAM_5XX`, `DownstreamBadResponseError`, `incident_scope=CUSTOMER_IMPACT`; direct `java-api` HTTP 503 may also appear as `DEPENDENCY_SIGNAL` | Shows a hard dependency outage. |
+| Pricing unavailable | `POST /admin/failures/pricing-unavailable?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 502, `PYTHON_DOWNSTREAM_5XX`, `DownstreamBadResponseError`, `incident_scope=CUSTOMER_IMPACT`; the checkout-triggered `java-api` pricing call can also appear as `JAVA_PRICING_5XX` with `incident_scope=DEPENDENCY_SIGNAL` | Shows a hard dependency outage and the link between dependency failure and customer impact. |
 | Pricing contract regression | `POST /admin/failures/pricing-contract-regression?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 502, `PYTHON_DOWNSTREAM_CONTRACT_REGRESSION`, `DownstreamMalformedResponseError`, `incident_scope=CUSTOMER_IMPACT` | Shows a bad upstream deploy/schema change. |
 | Checkout calculation bug | `POST /admin/failures/checkout-calculation-bug?seconds=60`, then `GET /api/checkout` | `python-api`, HTTP 500, `PYTHON_CHECKOUT_CALCULATION_BUG`, `CheckoutCalculationError`, `incident_scope=CUSTOMER_IMPACT` | Shows an application logic failure inside the customer-facing service. |
 
@@ -97,6 +97,11 @@ POST /chaos/exception?type=runtime_error
 
 Prefer `/admin/failures/*` in the professor presentation because those endpoint
 names describe business failures instead of implementation mechanics.
+
+For the live professor sequence, do not call `java-api /api/pricing` directly
+while `pricing-unavailable` is active unless you intentionally want an extra
+dependency alert. The checkout request already calls pricing and can produce
+the Java dependency signal.
 
 ## Demo Scripts
 
