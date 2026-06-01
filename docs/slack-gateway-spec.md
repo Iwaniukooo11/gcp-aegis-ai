@@ -20,10 +20,16 @@ The **Slack Gateway** is a public Cloud Run service in the **Aegis Hub** project
 
 **What Slack Gateway does NOT do:**
 
-- No direct access to Firestore, BigQuery, Cloud Monitoring, or Vertex AI
+- No direct access to BigQuery, Cloud Monitoring, or Vertex AI
+- No direct access to incident Firestore sessions or conversation history
 - No business logic (metric analysis, incident processing, AI queries)
 - No session state management
 - No business authentication logic beyond Slack HMAC verification and internal caller verification
+
+**Small exception:** Slack Gateway writes short-lived Firestore documents in
+`slack_event_receipts` for Slack Events API idempotency. These receipts are
+operational delivery metadata only. They are not incident sessions and are not
+used for bot memory.
 
 ```mermaid
 flowchart LR
@@ -51,7 +57,7 @@ flowchart LR
 | **IAM (outbound)** | Service account `aegis-slack-gateway-sa` with `roles/run.invoker` on Query Processor |
 | **Language**       | Python 3.11+                                                               |
 | **Framework**      | FastAPI                                                                    |
-| **State**          | Stateless (no database, cache, or in-memory session storage)               |
+| **State**          | No incident/session state; short-lived Firestore receipts for Slack event idempotency |
 
 
 ---
@@ -75,10 +81,11 @@ Users interact with Aegis AI through **app mentions** (incident troubleshooting)
 3. Extract `text` (remaining text)
 4. Validate structure (must have both incident ID and text)
 5. Acknowledge Slack immediately with HTTP 200
-6. Schedule detached background work
-7. Call Query Processor: `POST /v1/incidents/{incident_id}/query` with `{"text": "why is memory high"}`
-8. On 200: post `slack_text` from response to same Slack thread
-9. On 404/4xx/5xx: post human-readable error to Slack
+6. Claim a Firestore `slack_event_receipts/{event_id}` receipt. Duplicate Slack retries are acknowledged but ignored.
+7. Schedule detached background work
+8. Call Query Processor: `POST /v1/incidents/{incident_id}/query` with `{"text": "why is memory high"}`
+9. On 200: post `slack_text` from response to same Slack thread and store `slack_reply_ts` in the receipt
+10. On 404/4xx/5xx: post human-readable error to Slack and mark the receipt failed/posted accordingly
 
 ### 2.2 Latest incidents list (slash command)
 
@@ -499,6 +506,9 @@ slack_client.chat_postMessage(
 | -------------------------- | ---------------- | ------------------------------------------------------------ | -------- |
 | `SLACK_BOT_TOKEN`          | Secret Manager   | OAuth token for Slack Web API (`chat.postMessage`)           | Yes      |
 | `SLACK_SIGNING_SECRET`     | Secret Manager   | Verify Slack request signatures                              | Yes      |
+| `GCP_PROJECT`              | Terraform var    | Hub project containing Firestore event receipts              | Yes      |
+| `FIRESTORE_DATABASE`       | Terraform output | Firestore database for event receipts only                   | Yes      |
+| `SLACK_EVENT_RECEIPT_TTL_HOURS` | `24`       | TTL for Slack event receipt documents                        | Yes      |
 | `QUERY_PROCESSOR_URL`      | Terraform output | Cloud Run URL for Query Processor                            | Yes      |
 | `INTERNAL_ALERT_ALLOWED_SERVICE_ACCOUNT` | Terraform service account | Exact service account allowed to call alert relay | Yes |
 | `ENVIRONMENT`              | `dev` / `prod`   | Logging labels                                               | Yes      |
@@ -507,7 +517,6 @@ slack_client.chat_postMessage(
 
 **Removed from Gateway (compared to current Terraform):**
 
-- `FIRESTORE_DATABASE` — not needed (Query Processor owns Firestore)
 - `BIGQUERY_DATASET` / `BIGQUERY_INCIDENTS_TABLE` — not needed (Query Processor owns BigQuery)
 - `ALLOWED_CLIENT_PROJECT_IDS` — not needed (Query Processor validates projects)
 - `METRICS_SERVICE_URL` — renamed to `QUERY_PROCESSOR_URL` (same purpose)
@@ -918,6 +927,7 @@ allows the service to scale to zero when idle.
 **Gateway does:**
 
 - Parse Slack app mentions (incident ID + text) and slash command `/aegis-latest-incidents` (limit)
+- Deduplicate Slack Events API retries with short-lived Firestore receipts
 - Format lists for display (latest incidents JSON → readable text)
 - Route Slack ingress to the correct Query Processor endpoint
 - Post messages to Slack (on behalf of Query Processor and Incident Analyzer)
@@ -925,11 +935,13 @@ allows the service to scale to zero when idle.
 
 **Gateway does NOT:**
 
-- Store state (sessions, conversations, incidents)
+- Store incident sessions, conversations, or incidents
 - Call AI (Gemini)
 - Fetch metrics (Cloud Monitoring)
 - Query incidents (BigQuery)
 - Analyze errors (Incident Analyzer responsibility)
 - Make decisions about which metrics to fetch (Query Processor responsibility)
 
-**In summary:** Slack Gateway is a stateless translation layer between Slack's message format and Aegis Hub's internal REST APIs.
+**In summary:** Slack Gateway is a thin translation layer between Slack's
+message format and Aegis Hub's internal REST APIs. The only persisted data it
+owns is operational receipt metadata used to prevent duplicate Slack replies.

@@ -39,6 +39,14 @@ _MEMORY_METRICS = {
         }
     ]
 }
+_NORMAL_RESOURCE_METRICS = {
+    "kubernetes.io/container/cpu/limit_utilization": [
+        {"points": [{"end_time": "2026-05-21T00:00:00Z", "value": 0.0043}]}
+    ],
+    "kubernetes.io/container/memory/used_bytes": [
+        {"points": [{"end_time": "2026-05-21T00:00:00Z", "value": 58_300_000}]}
+    ],
+}
 
 
 class TestGetLatestIncidents:
@@ -154,3 +162,45 @@ class TestQueryIncident:
         assert "memory_utilization" in body["slack_text"]
         assert degraded_text not in body["slack_text"]
         assert body["metrics_fetched"] is False
+
+    def test_mixed_metric_and_fix_question_returns_grounded_next_actions(
+        self, client, qp_firestore, qp_vertex, qp_monitoring, sample_session
+    ):
+        analysis = {
+            "root_cause_candidates": [
+                "java-api CPU overload caused checkout timeout",
+                "java-api pricing dependency returned slowly",
+            ],
+            "confidence": "medium",
+            "additional_signals_needed": [],
+        }
+
+        with patch.object(qp_firestore, "get_session", return_value=sample_session), \
+             patch.object(qp_firestore, "append_messages"), \
+             patch.object(
+                 qp_vertex,
+                 "plan_metrics",
+                 return_value={
+                     "metrics": [{"type": "cpu_utilization"}, {"type": "memory_utilization"}],
+                     "window_minutes": 30,
+                     "rationale": "operator asked about resources",
+                 },
+             ), \
+             patch.object(qp_monitoring, "execute_plan", return_value=_NORMAL_RESOURCE_METRICS), \
+             patch.object(qp_vertex, "analyze_metrics", return_value=analysis), \
+             patch.object(qp_vertex, "format_slack_response", return_value="Pricing dependency was slow.") as mock_format:
+            resp = client.post(
+                "/v1/incidents/INC-2026-000042/query",
+                json={"text": "what was resources usage when it happened? how to fix this??"},
+            )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "CPU near incident time" in body["slack_text"]
+        assert "Memory near incident time" in body["slack_text"]
+        assert "Available resource metrics do not support CPU or memory exhaustion" in body["slack_text"]
+        assert "*Next actions:*" in body["slack_text"]
+        formatted_analysis = mock_format.call_args.args[2]
+        assert formatted_analysis["root_cause_candidates"] == [
+            "java-api pricing dependency returned slowly"
+        ]

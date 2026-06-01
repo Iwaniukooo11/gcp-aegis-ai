@@ -22,6 +22,7 @@ if _TESTS_DIR not in sys.path:
 from helpers import load_service_app  # noqa: E402
 
 _SG_ENV = {
+    "GCP_PROJECT": "test-project",
     "SLACK_BOT_TOKEN": "xoxb-test-token",
     "SLACK_SIGNING_SECRET": "test-signing-secret",
     "QUERY_PROCESSOR_URL": "http://qp-test:8080",
@@ -60,6 +61,12 @@ def sg_qp_client():
 def sg_slack_events():
     """Reference to the SG Slack Events route module for patch.object calls."""
     return _sg_modules["app.routes.slack_events"]
+
+
+@pytest.fixture
+def sg_event_receipts():
+    """Reference to the SG Slack event receipts module for patch.object calls."""
+    return _sg_modules["app.integrations.slack_event_receipts"]
 
 
 @pytest.fixture

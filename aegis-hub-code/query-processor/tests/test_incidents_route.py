@@ -133,6 +133,68 @@ class QueryIncidentRouteTests(unittest.TestCase):
         self.assertEqual(answered_events[-1]["monitoring_degraded"], True)
         received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
         self.assertEqual(received_events[-1]["question_intent"], "metrics")
+        self.assertEqual(received_events[-1]["question_intents"], ["metrics"])
+
+    def test_mixed_resource_and_fix_question_keeps_all_intents(self) -> None:
+        event_details = []
+
+        def capture_event(event_type, incident_id, session, details=None):
+            event_details.append((event_type, details or {}))
+
+        with (
+            patch.object(incidents.firestore_sessions, "get_session", return_value=SESSION),
+            patch.object(incidents.firestore_sessions, "append_messages"),
+            patch.object(incidents, "_append_query_event", side_effect=capture_event),
+            patch.object(
+                incidents.vertex,
+                "plan_metrics",
+                return_value={
+                    "metrics": [{"type": "cpu_utilization"}, {"type": "memory_utilization"}],
+                    "window_minutes": 30,
+                    "rationale": "operator asked for resource usage",
+                },
+            ),
+            patch.object(
+                incidents.monitoring,
+                "execute_plan",
+                return_value={
+                    "kubernetes.io/container/cpu/limit_utilization": [
+                        {"points": [{"end_time": "2026-05-31T22:27:00Z", "value": 0.01}]}
+                    ],
+                    "kubernetes.io/container/memory/used_bytes": [
+                        {"points": [{"end_time": "2026-05-31T22:27:00Z", "value": 64 * 1024 * 1024}]}
+                    ],
+                },
+            ),
+            patch.object(
+                incidents.vertex,
+                "analyze_metrics",
+                return_value={
+                    "root_cause_candidates": ["CPU overload", "checkout calculation bug"],
+                    "confidence": "medium",
+                    "additional_signals_needed": [],
+                },
+            ),
+            patch.object(
+                incidents.vertex,
+                "format_slack_response",
+                return_value="Checkout calculation failed.",
+            ),
+        ):
+            result = asyncio.run(
+                incidents.query_incident(
+                    "INC-2026-569533",
+                    incidents.QueryRequest(text="what was resource usage when it happened? how to fix this??"),
+                )
+            )
+
+        self.assertTrue(result["metrics_fetched"])
+        self.assertIn("CPU near incident time", result["slack_text"])
+        self.assertIn("Memory near incident time", result["slack_text"])
+        self.assertIn("Available resource metrics do not support CPU or memory exhaustion", result["slack_text"])
+        self.assertIn("*Next actions:*", result["slack_text"])
+        received_events = [details for event, details in event_details if event == "USER_QUERY_RECEIVED"]
+        self.assertEqual(received_events[-1]["question_intents"], ["time", "metrics", "fix"])
 
 
 if __name__ == "__main__":

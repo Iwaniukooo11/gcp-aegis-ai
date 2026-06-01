@@ -17,10 +17,9 @@ from fastapi.responses import JSONResponse
 
 from app.background import schedule
 from app.config import get_settings
-from app.integrations import query_processor_client, slack_web_api
+from app.integrations import query_processor_client, slack_event_receipts, slack_web_api
 from app.integrations.query_processor_client import QueryProcessorError
 from app.security import verify_slack_signature
-from app.slack_event_dedup import is_duplicate_event
 
 logger = logging.getLogger(__name__)
 
@@ -97,16 +96,21 @@ def _slack_text_for_query_error(incident_id: str, exc: Exception) -> str:
     )
 
 
-async def _post_slack_reply(channel: str, text: str, thread_ts: str | None) -> None:
+async def _post_slack_reply(channel: str, text: str, thread_ts: str | None) -> dict:
+    return await asyncio.to_thread(
+        slack_web_api.post_message,
+        channel=channel,
+        text=text,
+        thread_ts=thread_ts,
+    )
+
+
+def _update_event_receipt(event_key: str, updates: dict) -> None:
+    """Best-effort receipt update; Slack reply delivery should not fail on audit metadata."""
     try:
-        await asyncio.to_thread(
-            slack_web_api.post_message,
-            channel=channel,
-            text=text,
-            thread_ts=thread_ts,
-        )
+        slack_event_receipts.update_event(event_key, updates)
     except Exception as exc:
-        logger.error("Failed to post Slack reply: %s", exc)
+        logger.warning("Failed to update Slack event receipt event_key=%s: %s", event_key, exc)
 
 
 async def _handle_mention(
@@ -114,28 +118,39 @@ async def _handle_mention(
     question: str,
     channel: str,
     thread_ts: str | None,
+    event_key: str,
 ) -> None:
     """Background task: call Query Processor and post result to Slack."""
     if incident_id is None:
-        await _post_slack_reply(
-            channel=channel,
-            text=(
-                "Could not find an incident ID in your message. "
-                "Use format: `@Aegis AI INC-YYYY-NNNNNN your question`."
-            ),
-            thread_ts=thread_ts,
+        text = (
+            "Could not find an incident ID in your message. "
+            "Use format: `@Aegis AI INC-YYYY-NNNNNN your question`."
         )
+        try:
+            result = await _post_slack_reply(channel=channel, text=text, thread_ts=thread_ts)
+            _update_event_receipt(
+                event_key,
+                {"status": "posted_usage_error", "slack_reply_ts": result.get("ts")},
+            )
+        except Exception as exc:
+            logger.error("Failed to post missing-incident reply for event_key=%s: %s", event_key, exc)
+            _update_event_receipt(event_key, {"status": "failed", "error": str(exc)})
         return
 
     if not question.strip():
-        await _post_slack_reply(
-            channel=channel,
-            text=(
-                f"Please include a question after *{incident_id}* "
-                f"(example: `@Aegis AI {incident_id} what caused this error?`)."
-            ),
-            thread_ts=thread_ts,
+        text = (
+            f"Please include a question after *{incident_id}* "
+            f"(example: `@Aegis AI {incident_id} what caused this error?`)."
         )
+        try:
+            result = await _post_slack_reply(channel=channel, text=text, thread_ts=thread_ts)
+            _update_event_receipt(
+                event_key,
+                {"status": "posted_usage_error", "slack_reply_ts": result.get("ts")},
+            )
+        except Exception as exc:
+            logger.error("Failed to post empty-question reply for event_key=%s: %s", event_key, exc)
+            _update_event_receipt(event_key, {"status": "failed", "error": str(exc)})
         return
 
     try:
@@ -145,7 +160,15 @@ async def _handle_mention(
         logger.error("QP query failed for %s: %s", incident_id, exc)
         slack_text = _slack_text_for_query_error(incident_id, exc)
 
-    await _post_slack_reply(channel=channel, text=slack_text, thread_ts=thread_ts)
+    try:
+        result = await _post_slack_reply(channel=channel, text=slack_text, thread_ts=thread_ts)
+        _update_event_receipt(
+            event_key,
+            {"status": "posted", "slack_reply_ts": result.get("ts")},
+        )
+    except Exception as exc:
+        logger.error("Failed to post Slack reply for event_key=%s: %s", event_key, exc)
+        _update_event_receipt(event_key, {"status": "failed", "error": str(exc)})
 
 
 def _schedule_mention(
@@ -153,9 +176,10 @@ def _schedule_mention(
     question: str,
     channel: str,
     thread_ts: str | None,
+    event_key: str,
 ) -> None:
     schedule(
-        _handle_mention(incident_id, question, channel, thread_ts),
+        _handle_mention(incident_id, question, channel, thread_ts, event_key),
         name=f"slack-mention:{incident_id or 'missing-incident'}",
     )
 
@@ -175,17 +199,54 @@ async def slack_events(request: Request) -> JSONResponse:
     if event.get("type") != "app_mention":
         return JSONResponse({"ok": True})
 
-    event_id = body.get("event_id")
-    if is_duplicate_event(event_id):
-        logger.info("Skipping duplicate Slack event_id=%s", event_id)
-        return JSONResponse({"ok": True})
-
     text = event.get("text", "")
     channel = event.get("channel", get_settings().default_slack_channel_id)
     thread_ts = event.get("thread_ts") or event.get("ts")
+    event_ts = event.get("ts")
+    user = event.get("user", "")
+    event_id = body.get("event_id")
 
     incident_id, question = _parse_mention(text)
+    event_key = event_id or slack_event_receipts.build_fallback_event_key(
+        channel=channel,
+        thread_ts=thread_ts,
+        event_ts=event_ts,
+        user=user,
+        text=text,
+    )
+    question_hash = slack_event_receipts.build_question_hash(question)
+    metadata = {
+        "event_id": event_id or "",
+        "channel": channel,
+        "thread_ts": thread_ts or "",
+        "event_ts": event_ts or "",
+        "user": user,
+        "incident_id": incident_id or "",
+        "question_hash": question_hash,
+        "user_agent": request.headers.get("user-agent", ""),
+    }
+    if not slack_event_receipts.claim_event(event_key, metadata):
+        logger.info(
+            "Skipping duplicate Slack event event_key=%s incident_id=%s channel=%s thread_ts=%s user_agent=%s",
+            event_key,
+            incident_id,
+            channel,
+            thread_ts,
+            request.headers.get("user-agent", ""),
+        )
+        return JSONResponse({"ok": True})
 
-    _schedule_mention(incident_id, question, channel, thread_ts)
+    logger.info(
+        "Processing Slack app mention event_key=%s incident_id=%s channel=%s thread_ts=%s user=%s question_hash=%s user_agent=%s",
+        event_key,
+        incident_id,
+        channel,
+        thread_ts,
+        user,
+        question_hash,
+        request.headers.get("user-agent", ""),
+    )
+
+    _schedule_mention(incident_id, question, channel, thread_ts, event_key)
 
     return JSONResponse({"ok": True}, status_code=status.HTTP_200_OK)

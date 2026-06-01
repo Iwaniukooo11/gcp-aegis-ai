@@ -91,3 +91,17 @@ resource "google_firestore_field" "sessions_ttl" {
 
   depends_on = [google_firestore_database.session_db]
 }
+
+resource "google_firestore_field" "slack_event_receipts_ttl" {
+  project    = var.hub_project_id
+  database   = google_firestore_database.session_db.name
+  collection = "slack_event_receipts"
+  field      = "ttl"
+
+  # Slack event receipts are short-lived operational idempotency records. They
+  # should expire automatically and should not become a searchable data store.
+  index_config {}
+  ttl_config {}
+
+  depends_on = [google_firestore_database.session_db]
+}

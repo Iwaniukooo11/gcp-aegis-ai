@@ -48,6 +48,31 @@ def test_format_metric_facts_uses_available_cpu_fallback():
     assert line == "CPU near incident time: *~0.12 cores (avg over last sample interval)*"
 
 
+def test_normal_resource_metrics_filter_contradicted_resource_pressure_candidates():
+    analysis = {
+        "root_cause_candidates": [
+            "resource exhaustion in the incident pod",
+            "upstream pricing dependency timeout",
+        ],
+    }
+    summary = {
+        "cpu_utilization": {
+            "status": "ok",
+            "display": "0.43% of container CPU limit",
+            "utilization_percent": 0.43,
+        },
+        "memory_utilization": {
+            "status": "ok",
+            "display": "55.6 MiB",
+            "used_bytes": 58_300_000,
+        },
+    }
+
+    updated = metric_plan.remove_unsupported_resource_pressure_candidates(analysis, summary)
+
+    assert updated["root_cause_candidates"] == ["upstream pricing dependency timeout"]
+
+
 def test_monitoring_point_value_preserves_zero_int64():
     class FakePb:
         def WhichOneof(self, _name):

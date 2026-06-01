@@ -161,15 +161,23 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
 
     messages_with_user = list(session.get("messages", [])) + [user_message]
     context = incident_context.build_incident_context(session)
+    intents = incident_context.classify_question_intents(body.text)
     intent = incident_context.classify_question_intent(body.text)
+    intent_labels = incident_context.intent_labels(intents)
     _append_query_event(
         "USER_QUERY_RECEIVED",
         incident_id,
         session,
-        {"question_length": len(body.text), "question_intent": intent},
+        {
+            "question_length": len(body.text),
+            "question_intent": intent,
+            "question_intents": intent_labels,
+        },
     )
 
-    if intent == "time":
+    if intents["wants_time"] and not any(
+        (intents["wants_metrics"], intents["wants_context"], intents["wants_cause"], intents["wants_fix"])
+    ):
         slack_text = incident_context.format_time_answer(context)
         return _finish_answer(
             incident_id,
@@ -181,7 +189,9 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
             context=context,
         )
 
-    if intent == "context":
+    if intents["wants_context"] and not any(
+        (intents["wants_metrics"], intents["wants_time"], intents["wants_cause"], intents["wants_fix"])
+    ):
         slack_text = incident_context.format_context_answer(context)
         return _finish_answer(
             incident_id,
@@ -231,10 +241,15 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
     metrics_fetched = metric_plan.has_successful_metric(metric_summary)
     failed_metrics = metric_plan.failed_metric_types(metric_summary)
     metric_facts = metric_plan.format_metric_facts_line(body.text, metric_summary)
+    resource_interpretation = metric_plan.format_resource_interpretation(metric_summary)
 
     if metric_plan_body.get("metrics") and not metrics_fetched:
         reason = _metric_failure_reason(client_project_id, metric_results, failed_metrics)
         slack_text = incident_context.format_degraded_monitoring_answer(context, reason)
+        if intents["wants_fix"]:
+            next_actions = incident_context.format_next_actions(context)
+            if next_actions not in slack_text:
+                slack_text = f"{slack_text}\n\n{next_actions}"
         return _finish_answer(
             incident_id,
             session,
@@ -254,6 +269,9 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         analysis = vertex.analyze_metrics(
             session, messages_with_user, metric_plan_body, metric_results
         )
+        analysis = metric_plan.remove_unsupported_resource_pressure_candidates(
+            analysis, metric_summary
+        )
     except Exception as exc:
         logger.error("Gemini analysis failed for %s: %s", incident_id, exc)
         _append_query_event(
@@ -268,6 +286,15 @@ async def query_incident(incident_id: str, body: QueryRequest) -> dict:
         slack_body = vertex.format_slack_response(
             incident_id, body.text, analysis, metric_summary, metric_facts
         )
+        if metric_facts and metric_facts not in slack_body:
+            slack_body = f"{metric_facts}\n\n{slack_body}"
+        additions = []
+        if resource_interpretation and resource_interpretation not in slack_body:
+            additions.append(resource_interpretation)
+        if intents["wants_fix"]:
+            additions.append(incident_context.format_next_actions(context))
+        if additions:
+            slack_body = f"{slack_body}\n\n" + "\n\n".join(additions)
         slack_text = f"{incident_context.format_context_block(context)}\n\n{slack_body}"
     except Exception as exc:
         logger.error("Gemini Slack format failed for %s: %s", incident_id, exc)

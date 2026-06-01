@@ -9,12 +9,13 @@ conversation history.
 - `GET /v1/incidents/latest?limit=N` — BigQuery current-view SELECT, no AI, no Firestore
 - `POST /v1/incidents/{incident_id}/query` — Firestore-backed incident answer:
   1. Load Firestore session, append user turn
-  2. Answer timestamp/context questions directly from stored incident fields
-  3. For metric/root-cause questions, choose allowlisted Cloud Monitoring metrics
-  4. Execute Monitoring queries against the client project around the incident `log_timestamp`
-  5. Format deterministic context and metric facts before Gemini-written explanation
-  6. Append model turn to Firestore session
-  7. Append Query Processor interaction events to BigQuery `incident_events`
+  2. Detect all user intents in the question: time, context, metrics, cause, fix
+  3. Answer pure timestamp/context questions directly from stored incident fields
+  4. For metric/root-cause/fix questions, choose allowlisted Cloud Monitoring metrics
+  5. Execute Monitoring queries against the client project around the incident `log_timestamp`
+  6. Format deterministic context, metric facts, metric interpretation, and scenario next actions before/after Gemini explanation
+  7. Append model turn to Firestore session
+  8. Append Query Processor interaction events to BigQuery `incident_events`
 
 ## Vertex AI + Firestore pattern
 
@@ -64,15 +65,21 @@ If the planner asks for `memory_limit_utilization`, Query Processor also fetches
 they are misleading in GKE while used-byte samples exist. Queries are scoped to
 the incident pod when `pod_name` exists in Firestore session context.
 
+When CPU and memory are normal, Query Processor says that resource metrics do
+not support CPU or memory exhaustion as the primary cause and removes
+contradicted Gemini root-cause candidates before formatting the Slack answer.
+If the user asks how to fix an incident, Query Processor appends
+scenario-specific next actions from deterministic incident context.
+
 If Monitoring returns `403 Permission denied`, the bot reports that
 cross-project Monitoring access to the client project is unavailable and that
 the client-agent Terraform/IAM must be restored before metric analysis.
 
 BigQuery `incident_events` stores Query Processor audit events for each
 follow-up. The raw Slack question is kept in Firestore conversation history;
-BigQuery stores only `question_length`, classified `question_intent`,
-`metrics_fetched`, degraded Monitoring flags, failed metric names, and
-processing time.
+BigQuery stores only `question_length`, classified primary `question_intent`,
+all detected `question_intents`, `metrics_fetched`, degraded Monitoring flags,
+failed metric names, and processing time.
 
 Incident context also includes `scenario`, `short_message`,
 `stack_trace_preview`, `upstream_service`, `http_method`, `path`, and
