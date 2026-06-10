@@ -61,23 +61,22 @@ Check BIGQUERY for last 5 incidents
 
 
 ```bash
-bq query --project_id=aegis-hub-2137 --use_legacy_sql=false "
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
 SELECT
   incident_id,
+  idempotency_key,
   service_name,
   scenario,
   incident_scope,
   error_type,
+  severity,
   correlation_id,
-  terminal_status,
-  slack_channel,
+  demo_run_id,
   slack_message_ts,
-  alert_latency_ms,
-  processing_latency_ms
-FROM \`aegis-hub-2137.aegis_incidents.incidents_current_v\`
-WHERE demo_run_id = '${DEMO_RUN_ID}'
-ORDER BY created_at
-LIMIT 5"
+  created_at
+FROM `aegis-hub-2137.aegis_incidents.incidents_current_v`
+ORDER BY created_at DESC
+LIMIT 5'
 ```
 
 
@@ -96,11 +95,11 @@ curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" \
 Demo report: (na poziomie pojedynczych errorów)
 
 ```bash
-bq query --project_id=aegis-hub-2137 --use_legacy_sql=false "
+bq query --project_id=aegis-hub-2137 --use_legacy_sql=false '
 SELECT *
-FROM \`aegis-hub-2137.aegis_incidents.incident_demo_report_v\`
-WHERE demo_run_id = '${DEMO_RUN_ID}'
-ORDER BY scenario"
+FROM `aegis-hub-2137.aegis_incidents.incident_demo_report_v`
+ORDER BY incident_date DESC, demo_run_id DESC, scenario
+LIMIT 50'
 ```
 
 SLO report:
