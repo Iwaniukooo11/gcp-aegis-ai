@@ -17,10 +17,10 @@ The demo story is:
 4. The client app emits structured incident logs.
 5. Cloud Logging exports only incident candidates to the Hub Pub/Sub topic.
 6. Incident Analyzer creates the incident, stores Firestore and BigQuery
-   evidence, and sends a Slack alert through Slack Gateway.
+  evidence, and sends a Slack alert through Slack Gateway.
 7. An engineer asks the bot for resource usage and remediation guidance.
 8. Query Processor answers with incident context, real Cloud Monitoring metrics,
-   Gemini-supported explanation, and an audited conversation trail.
+  Gemini-supported explanation, and an audited conversation trail.
 
 This proves the value of the project: a small team can monitor a separate cloud
 environment, detect customer-impacting failures, alert engineers, preserve the
@@ -89,9 +89,9 @@ Show the README architecture diagram and explain the split:
 
 - Client project: GKE workloads, Cloud Logging, Cloud Monitoring, log sink.
 - Hub project: Pub/Sub, Cloud Run services, Firestore, BigQuery, Vertex AI,
-  Slack.
+Slack.
 - Slack Gateway is intentionally thin. Query Processor owns incident context,
-  metrics, BigQuery reads, and Gemini-backed answers.
+metrics, BigQuery reads, and Gemini-backed answers.
 
 Keep this section short. The live proof matters more than reading the diagram.
 
@@ -125,7 +125,7 @@ Expected result:
 - `python-api` returns HTTP 504.
 - Slack receives one fresh alert for `PYTHON_DOWNSTREAM_TIMEOUT`.
 - Alert says customer checkout failed because `java-api` pricing did not
-  respond before timeout.
+respond before timeout.
 
 In Slack, ask in that incident thread:
 
@@ -137,12 +137,12 @@ Expected bot answer:
 
 - exactly one reply
 - incident id, service, scenario, request, pod, namespace, cluster,
-  correlation id
+correlation id
 - incident time in UTC and Europe/Warsaw time
 - deterministic CPU and memory facts from Cloud Monitoring
 - no claim of CPU/RAM exhaustion when metrics are normal
 - practical next actions focused on pricing latency, service health, network,
-  rollout/config changes, and timeout behavior
+rollout/config changes, and timeout behavior
 
 ### 4. Trigger Incident 2: Pricing Unavailable
 
@@ -208,7 +208,8 @@ SELECT
   processing_latency_ms
 FROM \`aegis-hub-2137.aegis_incidents.incidents_current_v\`
 WHERE demo_run_id = '${DEMO_RUN_ID}'
-ORDER BY created_at"
+ORDER BY created_at
+LIMIT 5"
 ```
 
 Lifecycle events for one incident:
@@ -300,7 +301,7 @@ Validated:
 - Firestore sessions with appended conversation turns
 - BigQuery snapshot rows and lifecycle/user-query events
 - `incident_slo_report_v` with `processing_success_rate = 1.0` and
-  `slack_alert_success_rate = 1.0`
+`slack_alert_success_rate = 1.0`
 - empty Pub/Sub dead-letter queue
 - no Hub Terraform drift
 
