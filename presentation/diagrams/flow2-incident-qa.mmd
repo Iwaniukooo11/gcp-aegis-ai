@@ -1,0 +1,40 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
+    'fontSize': '13px',
+    'actorBkg': '#dff5f0',
+    'actorBorder': '#0f766e',
+    'actorTextColor': '#14201e',
+    'signalColor': '#5d6b67'
+  },
+  'sequence': { 'mirrorActors': false, 'actorMargin': 36, 'width': 100, 'messageMargin': 28, 'boxMargin': 8 }
+}}%%
+sequenceDiagram
+  box rgb(243, 246, 245) User
+    participant U as Engineer
+  end
+  box rgb(220, 252, 231) Slack
+    participant SL as Slack
+  end
+  box rgb(223, 245, 240) Hub
+    participant SG as Slack Gateway
+    participant QP as Query Processor
+    participant FS as Firestore
+    participant GEM as Gemini
+  end
+  box rgb(255, 249, 235) Client
+    participant MON as Cloud Monitoring
+  end
+
+  U->>SL: app mention + INC id
+  SL->>SG: Events API + HMAC
+  SG->>SG: idempotency receipt
+  SG->>QP: POST incident query
+  QP->>FS: load session
+  QP->>MON: CPU / memory near incident
+  QP->>GEM: grounded explanation
+  QP->>FS: append turn
+  QP-->>SG: markdown reply
+  SG-->>SL: thread reply
+  SL-->>U: answer in thread

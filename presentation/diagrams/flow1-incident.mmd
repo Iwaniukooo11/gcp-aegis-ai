@@ -1,0 +1,42 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
+    'fontSize': '13px',
+    'actorBkg': '#dff5f0',
+    'actorBorder': '#0f766e',
+    'actorTextColor': '#14201e',
+    'signalColor': '#5d6b67',
+    'noteBkgColor': '#fff9eb',
+    'noteBorderColor': '#b7791f'
+  },
+  'sequence': { 'mirrorActors': false, 'actorMargin': 32, 'width': 100, 'messageMargin': 28, 'boxMargin': 8 }
+}}%%
+sequenceDiagram
+  box rgb(255, 249, 235) Client
+    participant Apps as Client APIs
+    participant Logs as Cloud Logging
+    participant Sink as Log Router Sink
+  end
+  box rgb(240, 250, 248) Hub ingest
+    participant PS as Pub/Sub
+  end
+  box rgb(223, 245, 240) Hub processing
+    participant IA as Incident Analyzer
+    participant FS as Firestore
+    participant GEM as Gemini
+    participant SG as Slack Gateway
+  end
+  box rgb(220, 252, 231) Slack
+    participant SL as Slack
+  end
+
+  Apps->>Logs: structured ERROR log
+  Logs->>Sink: filter match
+  Sink->>PS: cross-project publish
+  PS->>IA: push POST /pubsub/push
+  IA->>IA: normalize + dedupe
+  IA->>GEM: alert summary
+  IA->>FS: create session
+  IA->>SG: alert payload OIDC
+  SG->>SL: post to incidents channel

@@ -1,0 +1,81 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
+    'fontSize': '11px',
+    'lineColor': '#5d6b67',
+    'arrowheadColor': '#0f766e'
+  },
+  'flowchart': { 'curve': 'basis', 'padding': 14, 'nodeSpacing': 18, 'rankSpacing': 26 }
+}}%%
+flowchart LR
+  subgraph OPS[" "]
+    direction TB
+    USER[DevOps / SRE]
+    SLACK[Slack]
+    USER -->|command| SLACK
+  end
+
+  subgraph HUB["Aegis Hub"]
+    direction TB
+    subgraph RUN["Cloud Run"]
+      direction TB
+      SG[Slack Gateway]
+      QP[Query Processor]
+      IA[Incident Analyzer]
+    end
+    subgraph DATA["Data + AI"]
+      direction LR
+      BQ[(BigQuery)]
+      FS[(Firestore)]
+      GEM[Vertex AI Gemini]
+    end
+    SG -->|OIDC invoke| QP
+    IA -->|internal alert| SG
+    IA -->|write snapshot · events| BQ
+    IA -->|create session · dedup| FS
+    IA --> GEM
+    QP -->|R/W session| FS
+    QP -->|read list · append events| BQ
+    QP --> GEM
+  end
+
+  subgraph CLIENT["Client · GKE aegis-demo"]
+    direction TB
+    subgraph GKE["K8s"]
+      direction LR
+      JAVA[java-api]
+      PY[python-api]
+    end
+    MON[Cloud Monitoring]
+    LOGS[Cloud Logging]
+    SINK[Log sink<br/>incident filter]
+    PS[Pub/Sub queue]
+    JAVA & PY --> LOGS --> SINK -->|publish| PS
+    JAVA & PY -.-> MON
+  end
+
+  SLACK <-->|API| SG
+  PS -->|push + OIDC| IA
+  QP -->|fetch metrics| MON
+
+  classDef hubNode fill:#dff5f0,stroke:#0f766e,color:#14201e,stroke-width:2px
+  classDef clientNode fill:#fff4d6,stroke:#b7791f,color:#14201e,stroke-width:2px
+  classDef dataNode fill:#dbeafe,stroke:#2563eb,color:#14201e,stroke-width:2px
+  classDef slackNode fill:#dcfce7,stroke:#15803d,color:#14201e,stroke-width:2px
+  classDef userNode fill:#f3f6f5,stroke:#5d6b67,color:#14201e,stroke-width:2px
+  classDef queueNode fill:#fee2e2,stroke:#dc2626,color:#14201e,stroke-width:2px
+
+  class PS queueNode
+  class SG,QP,IA hubNode
+  class JAVA,PY,LOGS,SINK,MON clientNode
+  class BQ,FS,GEM dataNode
+  class SLACK slackNode
+  class USER userNode
+
+  style HUB fill:#f0faf8,stroke:#0f766e,stroke-width:2px,color:#14201e
+  style CLIENT fill:#fff9eb,stroke:#b7791f,stroke-width:2px,color:#14201e
+  style RUN fill:#e6f5f2,stroke:#0f766e,stroke-width:1px
+  style DATA fill:#eef5ff,stroke:#2563eb,stroke-width:1px
+  style GKE fill:#fff4d6,stroke:#b7791f,stroke-width:1px
+  style OPS fill:transparent,stroke:transparent,color:#14201e

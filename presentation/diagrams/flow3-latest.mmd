@@ -1,0 +1,33 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
+    'fontSize': '13px',
+    'actorBkg': '#dff5f0',
+    'actorBorder': '#0f766e',
+    'actorTextColor': '#14201e',
+    'signalColor': '#5d6b67'
+  },
+  'sequence': { 'mirrorActors': false, 'actorMargin': 40, 'width': 110, 'messageMargin': 30, 'boxMargin': 8 }
+}}%%
+sequenceDiagram
+  box rgb(243, 246, 245) User
+    participant U as Engineer
+  end
+  box rgb(220, 252, 231) Slack
+    participant SL as Slack
+  end
+  box rgb(223, 245, 240) Hub
+    participant SG as Slack Gateway
+    participant QP as Query Processor
+    participant BQ as BigQuery view
+  end
+
+  U->>SL: /aegis-latest-incidents 5
+  SL->>SG: slash command
+  SG->>QP: GET /v1/incidents/latest
+  QP->>BQ: recent processed rows
+  BQ-->>QP: incident list
+  QP-->>SG: JSON payload
+  SG-->>SL: formatted list
+  SL-->>U: in-channel response

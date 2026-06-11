@@ -1,0 +1,26 @@
+<script>
+(function () {
+  function loadDiagramImages(root) {
+    (root || document).querySelectorAll("img.flow-diagram[data-src], img.arch-diagram[data-src]").forEach(function (img) {
+      if (!img.getAttribute("src")) {
+        img.setAttribute("src", img.getAttribute("data-src"));
+      }
+    });
+  }
+
+  loadDiagramImages();
+
+  document.addEventListener("DOMContentLoaded", function () {
+    loadDiagramImages();
+  });
+
+  if (typeof Reveal !== "undefined" && Reveal.on) {
+    Reveal.on("ready", function () {
+      loadDiagramImages();
+    });
+    Reveal.on("slidechanged", function () {
+      loadDiagramImages();
+    });
+  }
+})();
+</script>
