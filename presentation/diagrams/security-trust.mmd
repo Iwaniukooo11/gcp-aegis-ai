@@ -1,0 +1,78 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
+    'fontSize': '12px',
+    'lineColor': '#5d6b67',
+    'arrowheadColor': '#0f766e'
+  },
+  'flowchart': { 'curve': 'basis', 'padding': 12, 'nodeSpacing': 20, 'rankSpacing': 28 }
+}}%%
+flowchart TB
+  SLACK[Slack workspace]
+
+  subgraph CLIENT["Client · aegis-client-420"]
+    direction TB
+    SINK[Log Router sink<br/>incident_candidate filter]
+    SINKSA["sink writer SA"]
+    MON[Cloud Monitoring]
+    SINK --> SINKSA
+  end
+
+  subgraph HUB["Hub · aegis-hub-2137"]
+    direction TB
+    TOPIC[Pub/Sub · aegis-incoming-logs]
+    SM[(Secret Manager<br/>slack-bot-token · signing-secret)]
+
+    subgraph RUN["Cloud Run services"]
+      direction LR
+      SG[Slack Gateway]
+      IA[Incident Analyzer]
+      QP[Query Processor]
+    end
+
+    subgraph SA["Technical service accounts"]
+      direction TB
+      SGSA["aegis-slack-gateway-sa"]
+      IASA["aegis-incident-analyzer-sa"]
+      QPSA["aegis-query-processor-sa"]
+      PUBSA["pubsub-invoker-sa"]
+    end
+
+    DATA[(Firestore · BigQuery · Vertex AI)]
+  end
+
+  SLACK -->|"HMAC verify · allUsers run.invoker"| SG
+  SINKSA -->|"roles/pubsub.publisher"| TOPIC
+  TOPIC -->|"push + OIDC token"| IA
+  PUBSA -.->|"signs push token"| IA
+  IA -->|"run.invoker · ID token"| SG
+  SG -->|"run.invoker · OIDC"| QP
+  QP -->|"roles/monitoring.viewer"| MON
+
+  SGSA -.->|"runs as"| SG
+  IASA -.->|"runs as"| IA
+  QPSA -.->|"runs as"| QP
+
+  SGSA -->|"secretAccessor"| SM
+  IASA -->|"datastore · bigquery · aiplatform"| DATA
+  QPSA -->|"datastore · bigquery · aiplatform"| DATA
+
+  classDef saNode fill:#fff4d6,stroke:#b7791f,color:#14201e,stroke-width:2.5px
+  classDef svcNode fill:#dff5f0,stroke:#0f766e,color:#14201e,stroke-width:2px
+  classDef clientNode fill:#fef3c7,stroke:#d97706,color:#14201e,stroke-width:2px
+  classDef extNode fill:#dcfce7,stroke:#15803d,color:#14201e,stroke-width:2px
+  classDef dataNode fill:#dbeafe,stroke:#2563eb,color:#14201e,stroke-width:2px
+  classDef queueNode fill:#fee2e2,stroke:#dc2626,color:#14201e,stroke-width:2px
+
+  class SGSA,IASA,QPSA,PUBSA,SINKSA saNode
+  class SG,IA,QP svcNode
+  class SINK,MON clientNode
+  class SLACK extNode
+  class SM,DATA dataNode
+  class TOPIC queueNode
+
+  style CLIENT fill:#fff9eb,stroke:#b7791f,stroke-width:2px,color:#14201e
+  style HUB fill:#f0faf8,stroke:#0f766e,stroke-width:2px,color:#14201e
+  style SA fill:#fffbf0,stroke:#b7791f,stroke-width:1px,color:#14201e
+  style RUN fill:#e6f5f2,stroke:#0f766e,stroke-width:1px,color:#14201e

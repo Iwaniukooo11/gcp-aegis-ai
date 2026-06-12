@@ -17,7 +17,9 @@ done
 cd .. && quarto render index.qmd
 ```
 
-## Main deck (slides 1–10)
+Key diagrams: `security-trust.mmd` (IAM / service accounts), `delivery-pipeline.mmd` (Hub Registry → Cloud Run path), flow slides 1–3, `architecture.mmd`.
+
+## Main deck (slides 1–11)
 
 | # | Slide | Time | Cumulative |
 | --- | --- | --- | --- |
@@ -28,13 +30,14 @@ cd .. && quarto render index.qmd
 | 5 | **Flow 1 — Incident Detection** | 1:30 | 5:30 |
 | 6 | **Flow 2 — Incident Q&A** | 1:15 | 6:45 |
 | 7 | **Flow 3 — Latest Incidents** | 0:45 | 7:30 |
-| 8 | **Security And Least Privilege** | 1:00 | 8:30 |
-| 9 | **Delivery Pipeline** | 1:00 | 9:30 |
-| 10 | **Live Demo** (hero transition; leave on screen) | 0:15 | 9:45 |
-| — | **Live demo** (terminal + Slack) | 5:00 | 14:45 |
-| — | **Spoken close** (no slide) | 0:15 | 15:00 |
+| 8 | **Security — IAM And Service Access** | 1:00 | 8:30 |
+| 9 | **Delivery Pipeline** (scripted deploy) | 1:00 | 9:30 |
+| 10 | **SLI Agreement — Pipeline Evidence** | 0:30 | 10:00 |
+| 11 | **Live Demo** (hero transition; leave on screen) | 0:15 | 10:15 |
+| — | **Live demo** (terminal + Slack) | 5:00 | 15:15 |
+| — | **Spoken close** (no slide) | 0:15 | 15:30 |
 
-Advance to slide 10, then switch to terminal and Slack (keep the checklist visible).
+Advance to slide 11, then switch to terminal and Slack (keep the checklist visible).
 
 ## Opening line (~20 sec)
 

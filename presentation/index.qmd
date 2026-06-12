@@ -155,62 +155,84 @@ Returns recent **processed** incidents — not a live grep through Cloud Logging
 This is the operator what-broke-lately view. Run it in the live demo after Flow 1 and Flow 2.
 :::
 
-## Security And Least Privilege {.security-slide}
+## Security — IAM And Service Access {.security-slide .security-diagram-slide}
 
-:::: {.security-layout}
-::: {.security-main}
-<h3>Security model</h3>
+<p class="caption">Amber nodes = service accounts. Edge labels = IAM permissions. See <code>terraform/aegis-hub/iam.tf</code> and <code>terraform/client-agent/</code>.</p>
 
-- **Two trust domains** — Hub runs the assistant; Client grants narrow cross-project access only
-- **One SA per service** — each Cloud Run workload has its own service account with only the GCP access that role needs
-- **Designed blast radius** — a compromised Gateway cannot read incidents, query metrics, or touch client infra
+![Security and IAM trust flow](diagrams/security-trust.svg){.flow-diagram .security-trust-diagram width=100%}
+
+::: {.note-card .compact-callout .security-legend}
+**Secret Manager:** Terraform creates containers only; tokens are added manually at deploy. Only **aegis-slack-gateway-sa** has <code>secretAccessor</code>.
 :::
-
-:::: {.security-controls}
-::: {.security-control}
-**Single public edge**
-
-Only Slack Gateway is internet-facing. Analyzer and Query Processor are private Cloud Run services reached with OIDC.
-:::
-
-::: {.security-control}
-**Controlled export**
-
-Client sends only filtered incident-candidate ERROR logs — not full project logging or cluster admin.
-:::
-
-::: {.security-control}
-**Verified ingress**
-
-Slack: HMAC signature + timestamp window. Internal alert relay: Google ID token from an allow-listed caller only.
-:::
-
-::: {.security-control}
-**Thin edge + guarded AI**
-
-Gateway relays Slack traffic only. Pub/Sub retries with DLQ on ingest failures. Gemini runs after deterministic facts and metrics — not on raw operator prompts alone.
-:::
-::::
-::::
 
 ::: {.notes}
-Close with: security is architectural — narrow cross-project trust, one public surface, deliberately thin Slack edge. Optional line: Hub runs outside the failing client cluster. Q&A pocket: Client never grants Hub project admin (publisher on one topic + read-only Monitoring for Q&A). Terraform IAM members are in the repo if asked.
+Walk the diagram left to right: Client sink writer SA can publish only to one Hub Pub/Sub topic — not project admin. pubsub-invoker-sa signs OIDC push tokens to Incident Analyzer. Analyzer invokes Gateway with an ID token; Gateway invokes Query Processor with OIDC. Query Processor alone has cross-project monitoring.viewer on the client. Highlight: compromised Gateway cannot read BigQuery incidents or client metrics. If asked about "private" Cloud Run: ingress is open but run.invoker is restricted to listed callers.
 :::
 
 ## Delivery Pipeline {.pipeline-slide}
 
-<p class="caption">Manual delivery path (no GitHub Actions): test → Docker images in Artifact Registry → Terraform apply on two projects → smoke before demo.</p>
+<p class="caption">Scripted manual delivery (no GitHub Actions). Same stages as CI/CD — run before rehearsal and demo day.</p>
 
+:::: {.columns .pipeline-body}
+::: {.column width="54%"}
 ![Delivery pipeline](diagrams/delivery-pipeline.svg){.flow-diagram width=100%}
+:::
 
-| Track | Pipeline |
-| --- | --- |
-| **Hub** | Unit tests → Docker build → push images to Artifact Registry → Terraform apply for Cloud Run, Pub/Sub, Firestore, BigQuery, IAM |
-| **Client** | Unit tests → Docker build → push workload images → Terraform apply for GKE, log sink, cross-project IAM → Kubernetes rollout |
-| **Verify** | Post-deploy smoke on GKE services and hub endpoints before the live demo |
+::: {.column width="46%"}
+:::: {.script-cards .pipeline-cards}
+::: {.script-card .hub-script}
+**`aegis-hub-code/deploy.sh`**
+
+Builds three Hub images, pushes to **Artifact Registry**, then **Terraform apply** rolls out new Cloud Run revisions.
+:::
+
+::: {.script-card}
+**`terraform/aegis-hub`**
+
+Provisions Pub/Sub, Firestore, BigQuery, IAM, and Cloud Run; image vars wire Registry to services.
+:::
+
+::: {.script-card .client-script}
+**`terraform/client-agent`** + **`deploy-gke.sh`**
+
+Creates GKE, log sink, and cross-project IAM; builds and rolls out `java-api` / `python-api`.
+:::
+
+::: {.script-card .verify-script}
+**`smoke-gke.sh`** + demo scripts
+
+Health and checkout smoke tests; demo scripts trigger deterministic failures.
+:::
+::::
+:::
+::::
 
 ::: {.notes}
-Two separate Terraform roots with remote state: hub stack owns serverless control plane; client stack owns monitored workloads and the log export path. Images are immutable tags pushed to Artifact Registry, then referenced on apply. Same stages as CI/CD — we run them manually before rehearsal. Advance to the Live Demo slide, then switch to terminal and Slack.
+Hub update path in one sentence: code change → deploy.sh → three images in Artifact Registry → Terraform updates Cloud Run image references → new revisions live. Client code change: deploy-gke.sh only (infra already applied). Slack secrets are a separate one-time step via gcloud Secret Manager, not part of deploy.sh. Advance to SLI slide, then Live Demo, then switch to terminal and Slack.
+:::
+
+## SLI Agreement — Pipeline Evidence {.sli-slide}
+
+<p class="caption">BigQuery view <code>incident_slo_report_v</code> · validation runs on 2026-05-31, 2026-06-01, and 2026-06-10</p>
+
+<div class="slo-grid">
+  <div class="slo-card"><strong>100%</strong><span>Processing success rate<br/>(22 / 22 incidents)</span></div>
+  <div class="slo-card"><strong>100%</strong><span>Slack alert success rate<br/>(22 / 22 incidents)</span></div>
+  <div class="slo-card"><strong>&lt;10s</strong><span>Observed p95 alert latency<br/>(max 9.6s on 2026-06-01)</span></div>
+</div>
+
+| Date | Incidents | Processing | Slack alert | Avg alert | p95 alert | Avg proc | p95 proc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-31 | 5 | 100% | 100% | 3,814.6 ms | 4,853 ms | 1,212.2 ms | 1,677 ms |
+| 2026-06-01 | 12 | 100% | 100% | 5,598.8 ms | 9,648 ms | 1,736.8 ms | 2,661 ms |
+| 2026-06-10 | 5 | 100% | 100% | 5,303.6 ms | 6,673 ms | 2,017.4 ms | 2,587 ms |
+
+::: {.note-card .compact-callout .sli-footnote}
+**Agreement:** every ingested incident-candidate log must reach terminal <code>SUCCESS</code> and post a Slack alert. Latency is tracked for ops tuning — not a hard SLO gate for the course demo.
+:::
+
+::: {.notes}
+22 incidents across three validation days; both success-rate SLIs at 1.0. Alert p95 peaks at 9.6s on the busiest day (12 incidents) — still within practical ChatOps expectations. If asked for the query: SELECT * FROM incident_slo_report_v ORDER BY incident_date. Do not open BigQuery during the live demo unless you have spare time after Flow 3.
 :::
 
 ## Live Demo {.hero-slide .hide-title footer=false}

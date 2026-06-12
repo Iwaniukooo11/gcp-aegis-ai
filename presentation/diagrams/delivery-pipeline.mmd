@@ -2,53 +2,48 @@
   'theme': 'base',
   'themeVariables': {
     'fontFamily': 'trebuchet ms, verdana, arial, sans-serif',
-    'fontSize': '14px',
+    'fontSize': '13px',
     'lineColor': '#5d6b67',
     'arrowheadColor': '#0f766e'
   },
-  'flowchart': { 'curve': 'basis', 'padding': 14, 'nodeSpacing': 24, 'rankSpacing': 40 }
+  'flowchart': { 'curve': 'basis', 'padding': 14, 'nodeSpacing': 22, 'rankSpacing': 36 }
 }}%%
 flowchart LR
+  subgraph hub["Hub · deploy.sh"]
+    direction TB
+    H1[Build 3 Hub images<br/>gateway · analyzer · query-processor]
+    H2[Push to Artifact Registry<br/>aegis-hub-2137 / aegis-services]
+    H3[Terraform apply<br/>new image URI → Cloud Run revision]
+    H1 --> H2 --> H3
+  end
+
+  subgraph client["Client"]
+    direction TB
+    C1[terraform/client-agent<br/>GKE · log sink · cross-project IAM]
+    C2[deploy-gke.sh<br/>build · push client images · kubectl rollout]
+    C1 --> C2
+  end
+
   subgraph verify["Verify"]
-    T1[Hub unit tests]
-    T2[Client unit tests]
+    direction TB
+    V1[smoke-gke.sh]
+    V2[Demo rehearsal]
+    V1 --> V2
   end
 
-  subgraph build["Build & push"]
-    D1[Docker build]
-    AR[Artifact Registry]
-  end
+  hub --> verify
+  client --> verify
 
-  subgraph deploy["Deploy"]
-    TFH[Terraform hub]
-    TFC[Terraform client + GKE]
-  end
+  classDef hubNode fill:#dff5f0,stroke:#0f766e,color:#14201e,stroke-width:2px
+  classDef clientNode fill:#fff4d6,stroke:#b7791f,color:#14201e,stroke-width:2px
+  classDef verifyNode fill:#dcfce7,stroke:#15803d,color:#14201e,stroke-width:2px
+  classDef highlightNode fill:#dbeafe,stroke:#2563eb,color:#14201e,stroke-width:2.5px
 
-  subgraph smoke["Smoke"]
-    S1[Post-deploy checks]
-    S2[Demo rehearsal]
-  end
+  class H1,H3 hubNode
+  class H2 highlightNode
+  class C1,C2 clientNode
+  class V1,V2 verifyNode
 
-  T1 --> D1
-  T2 --> D1
-  D1 --> AR
-  AR --> TFH
-  AR --> TFC
-  TFH --> S1
-  TFC --> S1
-  S1 --> S2
-
-  classDef testNode fill:#dbeafe,stroke:#2563eb,color:#14201e,stroke-width:2px
-  classDef buildNode fill:#dff5f0,stroke:#0f766e,color:#14201e,stroke-width:2px
-  classDef deployNode fill:#fff4d6,stroke:#b7791f,color:#14201e,stroke-width:2px
-  classDef smokeNode fill:#dcfce7,stroke:#15803d,color:#14201e,stroke-width:2px
-
-  class T1,T2 testNode
-  class D1,AR buildNode
-  class TFH,TFC deployNode
-  class S1,S2 smokeNode
-
-  style verify fill:#eef5ff,stroke:#2563eb,stroke-width:2px,color:#14201e
-  style build fill:#f0faf8,stroke:#0f766e,stroke-width:2px,color:#14201e
-  style deploy fill:#fff9eb,stroke:#b7791f,stroke-width:2px,color:#14201e
-  style smoke fill:#f0fdf4,stroke:#15803d,stroke-width:2px,color:#14201e
+  style hub fill:#f0faf8,stroke:#0f766e,stroke-width:2px,color:#14201e
+  style client fill:#fff9eb,stroke:#b7791f,stroke-width:2px,color:#14201e
+  style verify fill:#f0fdf4,stroke:#15803d,stroke-width:2px,color:#14201e
